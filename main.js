@@ -34,7 +34,9 @@ function isInternal(url) {
     const h = new URL(url).hostname;
     return h === 'muse.ai' || h.endsWith('.muse.ai') ||
            h === 'meta.ai' || h.endsWith('.meta.ai') ||
+           h === 'meta.com' || h.endsWith('.meta.com') ||
            h.endsWith('.facebook.com') || h.endsWith('.instagram.com') ||
+           h.endsWith('.threads.net') ||
            h === 'accounts.google.com' || h.endsWith('.google.com');
   } catch { return false; }
 }

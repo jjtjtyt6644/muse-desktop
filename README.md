@@ -72,8 +72,8 @@ Grab the latest portable build from the
 ## 🛠️ Build from source
 
 ```bash
-git clone https://github.com/jjtjtyt6644/aria-desktop.git
-cd aria-desktop
+git clone https://github.com/jjtjtyt6644/muse-desktop.git
+cd muse-desktop
 npm install
 npm start          # run in development
 npm run dist       # package Windows portable + NSIS installer
