@@ -3,7 +3,7 @@
 // tray + global hotkeys, screenshot-to-clipboard, mini always-on-top mode,
 // taskbar flash on replies, right-click menu, zoom/find, spellcheck.
 const { app, BrowserWindow, Tray, Menu, globalShortcut, shell, nativeImage,
-        session, desktopCapturer, clipboard, screen, Notification, ipcMain, dialog } = require('electron');
+        session, desktopCapturer, clipboard, screen, Notification, ipcMain, dialog, powerSaveBlocker } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -17,6 +17,9 @@ let win = null;
 let tray = null;
 let quitting = false;
 let mini = false;
+let quickWin = null;
+let floatWin = null;
+let awakeId = null;
 let prevBounds = null;
 
 const stateFile = () => path.join(app.getPath('userData'), 'window-state.json');
@@ -83,6 +86,82 @@ async function screenshotToChat() {
     showWin();
     new Notification({ title: 'Aria', body: 'Screenshot copied — press Ctrl+V in chat to send it to me.', icon: ICON }).show();
   } catch (e) { /* capture unavailable; stay silent */ }
+}
+
+
+// --- Mac app parity ---------------------------------------------------------
+// Quick chat: Alt+Space floating card over whatever app is in front.
+function toggleQuickChat() {
+  if (!quickWin || quickWin.isDestroyed()) {
+    const { workArea } = screen.getPrimaryDisplay();
+    quickWin = new BrowserWindow({
+      width: 440, height: 600,
+      x: workArea.x + workArea.width - 460, y: workArea.y + 20,
+      title: 'Aria Quick Chat', icon: ICON, autoHideMenuBar: true,
+      alwaysOnTop: true, skipTaskbar: true, backgroundColor: '#111111',
+      webPreferences: { partition: 'persist:aria', contextIsolation: true,
+        nodeIntegration: false, sandbox: true, preload: path.join(__dirname, 'preload.js') },
+    });
+    quickWin.webContents.setUserAgent(UA);
+    quickWin.loadURL(HOME_URL);
+    quickWin.on('close', (e) => { if (!quitting) { e.preventDefault(); quickWin.hide(); } });
+    quickWin.webContents.on('before-input-event', (_e, input) => {
+      if (input.type === 'keyDown' && input.key === 'Escape') quickWin.hide();
+    });
+    return;
+  }
+  if (quickWin.isVisible() && quickWin.isFocused()) quickWin.hide();
+  else { quickWin.show(); quickWin.focus(); }
+}
+
+// Floating button: stays on screen, click reopens Aria, drop files on it.
+function toggleFloatButton() {
+  if (floatWin && !floatWin.isDestroyed()) { floatWin.close(); floatWin = null; return; }
+  const { workArea } = screen.getPrimaryDisplay();
+  floatWin = new BrowserWindow({
+    width: 60, height: 60,
+    x: workArea.x + workArea.width - 76, y: workArea.y + workArea.height - 76,
+    frame: false, transparent: true, alwaysOnTop: true, skipTaskbar: true,
+    resizable: false, hasShadow: false,
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true,
+      preload: path.join(__dirname, 'preload-float.js') },
+  });
+  const iconUrl = 'file:///' + ICON.replace(/\\/g, '/');
+  floatWin.loadURL('data:text/html,' + encodeURIComponent(
+    `<body style="margin:0;-webkit-app-region:drag;cursor:pointer" title="Aria — click to open, drop files to share">` +
+    `<img src="${iconUrl}" draggable="false" style="width:56px;height:56px;border-radius:16px;box-shadow:0 6px 20px rgba(0,0,0,.45)"></body>`));
+  floatWin.setAlwaysOnTop(true, 'screen-saver');
+}
+
+// Self-update check against GitHub Releases (Mac app parity).
+function checkForUpdates(manual) {
+  const https = require('https');
+  const req = https.get({
+    hostname: 'api.github.com',
+    path: '/repos/jjtjtyt6644/muse-desktop/releases/latest',
+    headers: { 'User-Agent': 'aria-desktop', Accept: 'application/vnd.github+json' },
+  }, (res) => {
+    let data = '';
+    res.on('data', (c) => data += c);
+    res.on('end', () => {
+      try {
+        const rel = JSON.parse(data);
+        const latest = String(rel.tag_name || '').replace(/^v/, '');
+        const current = app.getVersion();
+        const newer = latest && latest.localeCompare(current, undefined, { numeric: true }) > 0;
+        if (newer) {
+          const n = new Notification({ title: 'Aria update available',
+            body: `v${latest} is out (you have v${current}). Click to download.`, icon: ICON });
+          n.on('click', () => shell.openExternal(rel.html_url));
+          n.show();
+        } else if (manual) {
+          new Notification({ title: 'Aria', body: `You're on the latest version (v${current}).`, icon: ICON }).show();
+        }
+      } catch { if (manual) new Notification({ title: 'Aria', body: 'Update check failed.', icon: ICON }).show(); }
+    });
+  });
+  req.on('error', () => { if (manual) new Notification({ title: 'Aria', body: 'Update check failed (offline?).', icon: ICON }).show(); });
+  req.setTimeout(8000, () => req.destroy());
 }
 
 function createWindow() {
@@ -191,9 +270,16 @@ function createTray() {
   tray.setToolTip('Aria — Ctrl+Shift+A');
   const menu = Menu.buildFromTemplate([
     { label: 'Open Aria (Ctrl+Shift+A)', click: showWin },
+    { label: 'Quick chat (Alt+Space)', click: toggleQuickChat },
+    { label: 'Floating button', type: 'checkbox', checked: false, click: toggleFloatButton },
+    { label: 'Keep screen awake', type: 'checkbox', checked: false,
+      click: (item) => { if (item.checked) awakeId = powerSaveBlocker.start('prevent-display-sleep');
+                         else if (awakeId != null) powerSaveBlocker.stop(awakeId); } },
+    { label: 'Check for updates…', click: () => checkForUpdates(true) },
     { label: 'Screenshot to chat (Ctrl+Shift+S)', click: screenshotToChat },
     { label: 'Mini mode (Ctrl+Shift+M)', click: toggleMini },
     { label: 'Inspector (Ctrl+Shift+T)', click: () => { showWin(); win.webContents.send('aria:toggle-inspector'); } },
+    { label: 'Command palette (Ctrl+Shift+K)', click: () => { showWin(); win.webContents.send('aria:palette'); } },
     { label: 'Always on top (Ctrl+Shift+P)', click: () => win.setAlwaysOnTop(!win.isAlwaysOnTop(), 'floating') },
     { label: 'Reload', click: () => win.webContents.reload() },
     { label: 'Open muse.ai in browser', click: () => shell.openExternal(HOME_URL) },
@@ -250,6 +336,24 @@ if (!app.requestSingleInstanceLock()) {
       });
     });
     ipcMain.on('aria:screenshot', screenshotToChat);
+    ipcMain.on('aria:float-click', showWin);
+    ipcMain.on('aria:float-drop', (_e, paths) => {
+      showWin();
+      setTimeout(() => win.webContents.send('aria:insert-text', paths.join('\n')), 300);
+    });
+    ipcMain.on('aria:turn-done', (_e, secs) => {
+      if (win && (!win.isVisible() || !win.isFocused())) {
+        new Notification({ title: 'Aria', body: `Reply ready (took ${secs}s) — Ctrl+Shift+A to open.`, icon: ICON }).show();
+        win.flashFrame(true);
+      }
+    });
+    ipcMain.on('aria:export-log', async (_e, json) => {
+      const { canceled, filePath } = await dialog.showSaveDialog(win, {
+        title: 'Export inspector log', defaultPath: `aria-inspector-${new Date().toISOString().slice(0, 10)}.json`,
+        filters: [{ name: 'JSON', extensions: ['json'] }],
+      });
+      if (!canceled && filePath) fs.writeFileSync(filePath, json);
+    });
     ipcMain.on('aria:mini', toggleMini);
     ipcMain.on('aria:export', async (_e, md) => {
       const { canceled, filePath } = await dialog.showSaveDialog(win, {
@@ -264,6 +368,11 @@ if (!app.requestSingleInstanceLock()) {
     globalShortcut.register('Control+Shift+S', screenshotToChat);
     globalShortcut.register('Control+Shift+M', toggleMini);
     globalShortcut.register('Control+Shift+T', () => { showWin(); win.webContents.send('aria:toggle-inspector'); });
+    globalShortcut.register('Control+Shift+K', () => { showWin(); win.webContents.send('aria:palette'); });
+    if (!globalShortcut.register('Alt+Space', toggleQuickChat)) {
+      globalShortcut.register('Control+Alt+Space', toggleQuickChat);
+    }
+    setTimeout(() => checkForUpdates(false), 15000);
     globalShortcut.register('Control+Shift+P', () => { if (win) win.setAlwaysOnTop(!win.isAlwaysOnTop(), 'floating'); });
     globalShortcut.register('Control+Shift+Q', () => {
       const text = clipboard.readText();

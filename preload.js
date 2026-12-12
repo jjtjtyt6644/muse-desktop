@@ -1,29 +1,38 @@
 // Aria Desktop inspector — injected overlay the web UI doesn't have.
-// Activity log (network), status timeline, turn/token stats, export,
-// scratchpad. Everything here is observed client-side; Aria's internal
-// reasoning never reaches the browser and is not shown.
+// Activity log (network, telemetry-filtered), status timeline, turn/token
+// stats, prompt snippets, scratchpad, command palette, focus mode.
+// Everything is observed client-side; Aria's internal reasoning never
+// reaches the browser and is not shown.
 const { ipcRenderer } = require('electron');
 
+const TELEMETRY = /\/(falco|metaconfig|logging|analytics|telemetry|beacon)/i;
 const state = {
-  open: false,
-  net: [],          // {t, method, host, path, status, ms, type}
-  timeline: [],     // {t, text}
-  turns: 0,
-  turnStart: 0,
-  lastMutation: 0,
-  estTokensOut: 0,
-  sessionStart: Date.now(),
-  seenStatus: new Map(),
+  open: false, paused: false, hideTelemetry: true, filter: '',
+  net: [], timeline: [], turns: 0, turnStart: 0, lastMutation: 0,
+  estTokensOut: 0, sessionStart: Date.now(), seenStatus: new Map(),
+  streaming: false, streamChars: 0, accent: localStorage.getItem('aria-accent') || '#b8f5d0',
 };
 const fmtTime = (t) => new Date(t).toLocaleTimeString('en-GB');
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let host, root, bodyEl, statsEl, paletteEl;
 
-let host, root, bodyEl, statsEl;
+const ACTIONS = [
+  ['Screenshot to chat', () => ipcRenderer.send('aria:screenshot')],
+  ['Mini mode', () => ipcRenderer.send('aria:mini')],
+  ['Export chat to Markdown', exportChat],
+  ['Export inspector log (JSON)', exportLog],
+  ['Focus mode (hide sidebar)', toggleFocus],
+  ['Reload app', () => location.reload()],
+  ['Clear activity log', () => { state.net = []; state.timeline = []; render(currentTab()); }],
+  ['Open scratchpad', () => switchTab('notes')],
+  ['Open prompt snippets', () => switchTab('prompts')],
+  ['Cycle inspector accent', cycleAccent],
+];
 
 function build() {
   host = document.createElement('div');
   host.id = 'aria-inspector-host';
-  host.style.cssText = 'position:fixed;top:0;right:0;height:100vh;width:360px;z-index:2147483647;display:none;';
+  host.style.cssText = 'position:fixed;top:0;right:0;height:100vh;width:372px;z-index:2147483646;display:none;';
   root = host.attachShadow({ mode: 'open' });
   root.innerHTML = `
   <style>
@@ -32,66 +41,124 @@ function build() {
     .head{padding:12px 14px;border-bottom:1px solid #2b2f36;display:flex;align-items:center;gap:8px}
     .dot{width:10px;height:10px;border-radius:3px;background:radial-gradient(circle at 35% 35%,#b8f5d0 0 40%,#f7a8c4 41%)}
     .head b{font-size:13px;color:#fff}.head span{color:#7d8590}
-    .stats{padding:10px 14px;border-bottom:1px solid #2b2f36;display:grid;grid-template-columns:1fr 1fr;gap:6px 14px}
-    .stats div b{color:#b8f5d0;font-size:15px;display:block}
+    .stats{padding:10px 14px;border-bottom:1px solid #2b2f36;display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px 12px}
+    .stats div b{color:var(--accent);font-size:15px;display:block}
     .stats div span{color:#7d8590}
-    .tabs{display:flex;gap:4px;padding:8px 10px 0}
-    .tab{background:#1d2026;color:#9aa3ad;border:1px solid #2b2f36;border-bottom:none;border-radius:7px 7px 0 0;padding:5px 10px;cursor:pointer}
+    .spark{padding:6px 14px 0}.spark canvas{width:100%;height:34px;display:block}
+    .tabs{display:flex;gap:4px;padding:8px 10px 0;flex-wrap:wrap}
+    .tab{background:#1d2026;color:#9aa3ad;border:1px solid #2b2f36;border-bottom:none;border-radius:7px 7px 0 0;padding:5px 9px;cursor:pointer}
     .tab.on{background:#22262e;color:#fff}
+    .tools{display:flex;gap:6px;padding:8px 10px;background:#191c21;border-bottom:1px solid #22262e;align-items:center}
+    .tools input{flex:1;background:#101216;color:#d7dce2;border:1px solid #2b2f36;border-radius:6px;padding:5px 8px;font-size:12px;outline:none}
+    .tools label{color:#9aa3ad;display:flex;gap:4px;align-items:center;cursor:pointer;white-space:nowrap}
     .body{flex:1;overflow-y:auto;padding:10px 14px;background:#191c21}
     .row{padding:5px 0;border-bottom:1px solid #22262e;line-height:1.45;word-break:break-all}
     .t{color:#5f6873}.ok{color:#7ee2a8}.bad{color:#ff8f8f}.warn{color:#ffd479}.dim{color:#7d8590}
+    .count{background:#2b3038;color:var(--accent);border-radius:8px;padding:0 6px;margin-left:4px}
     .foot{padding:10px 14px;border-top:1px solid #2b2f36;display:flex;gap:6px;flex-wrap:wrap}
     button{background:#22262e;color:#d7dce2;border:1px solid #333943;border-radius:7px;padding:6px 10px;cursor:pointer;font-size:12px}
     button:hover{background:#2b3038;color:#fff}
     textarea{width:100%;height:100%;background:#191c21;color:#d7dce2;border:none;outline:none;resize:none;padding:4px;font-size:12px;line-height:1.5}
+    .snippet{border:1px solid #2b2f36;border-radius:8px;padding:8px 10px;margin-bottom:8px;cursor:pointer}
+    .snippet:hover{border-color:var(--accent)}
+    .snippet b{color:#fff;display:block;margin-bottom:2px}
+    .snippet span{color:#9aa3ad}
+    .snippet .del{float:right;color:#ff8f8f}
+    kbd{background:#22262e;border:1px solid #333943;border-radius:5px;padding:1px 6px}
   </style>
-  <div class="panel">
-    <div class="head"><span class="dot"></span><b>Aria Inspector</b><span>Ctrl+Shift+T</span></div>
+  <div class="panel" style="--accent:${state.accent}">
+    <div class="head"><span class="dot"></span><b>Aria Inspector</b><span>Ctrl+Shift+T · palette Ctrl+Shift+K</span></div>
     <div class="stats" id="stats"></div>
+    <div class="spark"><canvas id="spark" width="340" height="34"></canvas></div>
     <div class="tabs">
       <button class="tab on" data-tab="activity">Activity</button>
       <button class="tab" data-tab="timeline">Timeline</button>
+      <button class="tab" data-tab="prompts">Prompts</button>
       <button class="tab" data-tab="notes">Scratchpad</button>
+      <button class="tab" data-tab="keys">Keys</button>
+    </div>
+    <div class="tools" id="tools">
+      <input id="filter" placeholder="Filter…">
+      <label><input type="checkbox" id="telemetry" checked> hide telemetry</label>
+      <button id="pause">Pause</button>
     </div>
     <div class="body" id="body"></div>
     <div class="foot">
       <button id="export">Export chat .md</button>
       <button id="shot">Screenshot</button>
       <button id="mini">Mini mode</button>
+      <button id="focus">Focus mode</button>
       <button id="clear">Clear log</button>
     </div>
   </div>`;
   document.documentElement.appendChild(host);
   bodyEl = root.getElementById('body');
   statsEl = root.getElementById('stats');
-  root.querySelectorAll('.tab').forEach(tab => tab.addEventListener('click', () => {
-    root.querySelectorAll('.tab').forEach(t => t.classList.remove('on'));
-    tab.classList.add('on');
-    render(tab.dataset.tab);
-  }));
+  root.querySelectorAll('.tab').forEach(tab => tab.addEventListener('click', () => switchTab(tab.dataset.tab)));
   root.getElementById('export').addEventListener('click', exportChat);
   root.getElementById('shot').addEventListener('click', () => ipcRenderer.send('aria:screenshot'));
   root.getElementById('mini').addEventListener('click', () => ipcRenderer.send('aria:mini'));
+  root.getElementById('focus').addEventListener('click', toggleFocus);
   root.getElementById('clear').addEventListener('click', () => { state.net = []; state.timeline = []; render(currentTab()); });
+  root.getElementById('filter').addEventListener('input', (e) => { state.filter = e.target.value.toLowerCase(); render(currentTab()); });
+  root.getElementById('telemetry').addEventListener('change', (e) => { state.hideTelemetry = e.target.checked; render(currentTab()); });
+  root.getElementById('pause').addEventListener('click', (e) => { state.paused = !state.paused; e.target.textContent = state.paused ? 'Resume' : 'Pause'; });
   renderStats(); render('activity');
-  setInterval(renderStats, 5000);
+  setInterval(() => { renderStats(); drawSpark(); }, 4000);
 }
 
+function switchTab(name) {
+  if (!host) build();
+  if (!state.open) { state.open = true; host.style.display = 'block'; }
+  root.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.tab === name));
+  render(name);
+}
 const currentTab = () => root?.querySelector('.tab.on')?.dataset.tab || 'activity';
+
+function cycleAccent() {
+  const colors = ['#b8f5d0', '#f7a8c4', '#8ecbff', '#ffd479', '#c4a8ff'];
+  state.accent = colors[(colors.indexOf(state.accent) + 1) % colors.length];
+  localStorage.setItem('aria-accent', state.accent);
+  root.querySelector('.panel').style.setProperty('--accent', state.accent);
+  renderStats();
+}
 
 function renderStats() {
   if (!statsEl) return;
   const mins = Math.max(1, Math.round((Date.now() - state.sessionStart) / 60000));
+  const tps = state.streaming && state.turnStart
+    ? Math.round((state.streamChars / 4) / Math.max(1, (Date.now() - state.turnStart) / 1000)) : 0;
   statsEl.innerHTML = `
     <div><b>${state.turns}</b><span>turns sent</span></div>
-    <div><b>~${state.estTokensOut.toLocaleString()}</b><span>est. tokens received</span></div>
+    <div><b>~${state.estTokensOut.toLocaleString()}</b><span>est. tokens</span></div>
+    <div><b>${state.streaming ? tps + '/s' : '—'}</b><span>stream speed</span></div>
     <div><b>${state.net.length}</b><span>network calls</span></div>
-    <div><b>${mins}m</b><span>session time</span></div>`;
+    <div><b>${state.net.filter(e => TELEMETRY.test(e.path)).length}</b><span>telemetry</span></div>
+    <div><b>${mins}m</b><span>session</span></div>`;
+}
+
+function drawSpark() {
+  const c = root?.getElementById('spark');
+  if (!c) return;
+  const ctx = c.getContext('2d');
+  const pts = state.net.filter(e => e.ms != null && !TELEMETRY.test(e.path)).slice(-60);
+  ctx.clearRect(0, 0, c.width, c.height);
+  if (pts.length < 2) return;
+  const max = Math.max(...pts.map(p => p.ms), 100);
+  ctx.beginPath();
+  pts.forEach((p, i) => {
+    const x = (i / (pts.length - 1)) * c.width;
+    const y = c.height - 3 - (p.ms / max) * (c.height - 8);
+    i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+  });
+  ctx.strokeStyle = state.accent; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.fillStyle = '#7d8590'; ctx.font = '9px Consolas';
+  ctx.fillText(`latency ms (max ${max})`, 2, 10);
 }
 
 function render(tab) {
   if (!bodyEl) return;
+  root.getElementById('tools').style.display = (tab === 'activity' || tab === 'timeline') ? 'flex' : 'none';
   if (tab === 'notes') {
     bodyEl.innerHTML = '<textarea id="pad" placeholder="Scratchpad — saved locally in the app…"></textarea>';
     const pad = root.getElementById('pad');
@@ -99,71 +166,173 @@ function render(tab) {
     pad.addEventListener('input', () => localStorage.setItem('aria-scratchpad', pad.value));
     return;
   }
+  if (tab === 'keys') {
+    const keys = [
+      ['Ctrl+Shift+A', 'Summon / hide Aria'], ['Ctrl+Shift+S', 'Screenshot to clipboard + open'],
+      ['Ctrl+Shift+M', 'Mini always-on-top panel'], ['Ctrl+Shift+T', 'Inspector drawer'],
+      ['Ctrl+Shift+K', 'Command palette'], ['Ctrl+Shift+Q', 'Clipboard into composer'],
+      ['Ctrl+Shift+P', 'Always-on-top toggle'], ['Ctrl +/-/0', 'Zoom'], ['Ctrl+F', 'Find in page'],
+    ];
+    bodyEl.innerHTML = keys.map(([k, d]) => `<div class="row"><kbd>${k}</kbd> <span class="dim">${d}</span></div>`).join('');
+    return;
+  }
+  if (tab === 'prompts') return renderPrompts();
   if (tab === 'timeline') {
-    bodyEl.innerHTML = state.timeline.length
-      ? state.timeline.slice(-120).map(e => `<div class="row"><span class="t">${fmtTime(e.t)}</span> ${esc(e.text)}</div>`).join('')
-      : '<div class="row dim">Status events (thinking, searching, tool activity…) will appear here as Aria works.</div>';
+    const rows = state.timeline.filter(e => !state.filter || e.text.toLowerCase().includes(state.filter));
+    bodyEl.innerHTML = rows.length
+      ? rows.slice(-150).map(e => `<div class="row"><span class="t">${fmtTime(e.t)}</span> ${esc(e.text)}</div>`).join('')
+      : '<div class="row dim">Status events will appear here as Aria works.</div>';
   } else {
-    bodyEl.innerHTML = state.net.length
-      ? state.net.slice(-160).map(e => {
+    let rows = state.net.filter(e =>
+      (!state.hideTelemetry || !TELEMETRY.test(e.path)) &&
+      (!state.filter || (e.method + e.host + e.path).toLowerCase().includes(state.filter)));
+    // Collapse consecutive repeats.
+    const collapsed = [];
+    for (const e of rows) {
+      const last = collapsed[collapsed.length - 1];
+      if (last && last.method === e.method && last.path === e.path && last.status === e.status) { last.count++; last.t = e.t; last.ms = e.ms; }
+      else collapsed.push({ ...e, count: 1 });
+    }
+    bodyEl.innerHTML = collapsed.length
+      ? collapsed.slice(-180).map(e => {
           const cls = e.status >= 400 || e.status === 0 ? 'bad' : e.status >= 300 ? 'warn' : 'ok';
-          return `<div class="row"><span class="t">${fmtTime(e.t)}</span> <span class="${cls}">${e.status || 'ERR'}</span> ${esc(e.method)} <span class="dim">${esc(e.host)}</span>${esc(e.path)} <span class="dim">${e.ms != null ? e.ms + 'ms' : ''}</span></div>`;
+          return `<div class="row"><span class="t">${fmtTime(e.t)}</span> <span class="${cls}">${e.status || 'ERR'}</span> ${esc(e.method)} <span class="dim">${esc(e.host)}</span>${esc(e.path)} <span class="dim">${e.ms != null ? e.ms + 'ms' : ''}</span>${e.count > 1 ? `<span class="count">×${e.count}</span>` : ''}</div>`;
         }).join('')
-      : '<div class="row dim">Network activity will appear here.</div>';
+      : '<div class="row dim">Network activity will appear here (telemetry hidden).</div>';
   }
   bodyEl.scrollTop = bodyEl.scrollHeight;
 }
 
+function getSnippets() {
+  try { return JSON.parse(localStorage.getItem('aria-snippets') || '[]'); } catch { return []; }
+}
+function renderPrompts() {
+  const snips = getSnippets();
+  bodyEl.innerHTML = `
+    ${snips.map((s, i) => `<div class="snippet" data-i="${i}"><span class="del" data-del="${i}">✕</span><b>${esc(s.title)}</b><span>${esc(s.text.slice(0, 140))}</span></div>`).join('') || '<div class="row dim">No snippets yet. Save your go-to prompts and insert them in one click.</div>'}
+    <div style="margin-top:10px;display:grid;gap:6px">
+      <input id="snip-title" placeholder="Title" style="background:#101216;color:#d7dce2;border:1px solid #2b2f36;border-radius:6px;padding:6px 8px">
+      <textarea id="snip-text" placeholder="Prompt text…" style="height:70px;background:#101216;border:1px solid #2b2f36;border-radius:6px;padding:6px 8px"></textarea>
+      <button id="snip-add">Save snippet</button>
+    </div>`;
+  bodyEl.querySelectorAll('.snippet').forEach(el => el.addEventListener('click', (e) => {
+    if (e.target.dataset.del != null) {
+      const s = getSnippets(); s.splice(+e.target.dataset.del, 1);
+      localStorage.setItem('aria-snippets', JSON.stringify(s)); return renderPrompts();
+    }
+    insertText(getSnippets()[+el.dataset.i].text);
+  }));
+  root.getElementById('snip-add').addEventListener('click', () => {
+    const title = root.getElementById('snip-title').value.trim();
+    const text = root.getElementById('snip-text').value.trim();
+    if (!title || !text) return;
+    const s = getSnippets(); s.push({ title, text });
+    localStorage.setItem('aria-snippets', JSON.stringify(s)); renderPrompts();
+  });
+}
+
+function insertText(text) {
+  const el = document.querySelector('textarea, [contenteditable="true"]');
+  if (!el) return;
+  el.focus();
+  if (el.tagName === 'TEXTAREA') {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+    setter.call(el, (el.value ? el.value + '\n' : '') + text);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  } else document.execCommand('insertText', false, text);
+}
+
 function logStatus(text) {
   const now = Date.now();
-  const last = state.seenStatus.get(text) || 0;
-  if (now - last < 4000) return;
+  if (now - (state.seenStatus.get(text) || 0) < 4000) return;
   state.seenStatus.set(text, now);
   state.timeline.push({ t: now, text });
-  if (state.open && currentTab() === 'timeline') render('timeline');
+  if (state.open && currentTab() === 'timeline' && !state.paused) render('timeline');
 }
 
 function exportChat() {
   const main = document.querySelector('main') || document.body;
-  const text = (main.innerText || '').trim();
-  const md = `# Aria chat export\n\nExported ${new Date().toLocaleString()} from Aria Desktop\n\n---\n\n${text}\n`;
+  const md = `# Aria chat export\n\nExported ${new Date().toLocaleString()} from Aria Desktop\n\n---\n\n${(main.innerText || '').trim()}\n`;
   ipcRenderer.send('aria:export', md);
+}
+function exportLog() {
+  ipcRenderer.send('aria:export-log', JSON.stringify({ exported: new Date().toISOString(), net: state.net, timeline: state.timeline }, null, 2));
+}
+
+let focusStyle = null;
+function toggleFocus() {
+  if (focusStyle) { focusStyle.remove(); focusStyle = null; return; }
+  focusStyle = document.createElement('style');
+  focusStyle.textContent = 'nav, aside, [class*="sidebar" i], [class*="side-bar" i] { display: none !important; }';
+  document.head.appendChild(focusStyle);
+}
+
+// --- command palette -------------------------------------------------------
+function togglePalette() {
+  if (paletteEl) { paletteEl.remove(); paletteEl = null; return; }
+  paletteEl = document.createElement('div');
+  paletteEl.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.45);display:flex;justify-content:center;padding-top:12vh;';
+  const box = document.createElement('div');
+  box.style.cssText = 'width:480px;max-width:92vw;height:fit-content;background:#171a1f;border:1px solid #333943;border-radius:12px;overflow:hidden;font-family:Consolas,monospace;box-shadow:0 24px 60px rgba(0,0,0,.6)';
+  box.innerHTML = `<input placeholder="Type a command…" style="width:100%;background:#101216;color:#fff;border:none;outline:none;padding:14px 16px;font-size:14px;font-family:inherit"><div></div>`;
+  paletteEl.appendChild(box);
+  document.documentElement.appendChild(paletteEl);
+  const input = box.querySelector('input');
+  const list = box.querySelector('div');
+  const draw = () => {
+    const q = input.value.toLowerCase();
+    list.innerHTML = ACTIONS.filter(([n]) => n.toLowerCase().includes(q))
+      .map(([n], i) => `<div data-i="${ACTIONS.findIndex(a => a[0] === n)}" style="padding:10px 16px;color:#d7dce2;cursor:pointer;font-size:13px">${esc(n)}</div>`).join('');
+    list.querySelectorAll('div').forEach(d => {
+      d.addEventListener('mouseenter', () => d.style.background = '#22262e');
+      d.addEventListener('mouseleave', () => d.style.background = '');
+      d.addEventListener('click', () => { const fn = ACTIONS[+d.dataset.i][1]; togglePalette(); fn(); });
+    });
+  };
+  input.addEventListener('input', draw);
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') togglePalette();
+    if (e.key === 'Enter') { const first = list.querySelector('div'); if (first) first.click(); }
+  });
+  paletteEl.addEventListener('click', (e) => { if (e.target === paletteEl) togglePalette(); });
+  draw(); input.focus();
 }
 
 // --- observation -----------------------------------------------------------
 const STATUS_RE = /(thinking|searching|browsing|running|working|reading|writing|checking|generating|loading|using|calling|fetching|building|researching)/i;
-let baseLen = 0;
+let baseLen = 0, observed = false;
 
 function observe() {
+  if (observed || !document.body) return;
+  observed = true;
   const mo = new MutationObserver((muts) => {
     state.lastMutation = Date.now();
-    for (const m of muts) {
-      for (const node of m.addedNodes) {
-        if (node.nodeType !== 1 || node.id === 'aria-inspector-host') continue;
-        const txt = (node.innerText || '').trim();
-        if (txt && txt.length < 90 && STATUS_RE.test(txt) && !txt.includes('\n')) logStatus(txt);
-      }
+    if (state.streaming) {
+      state.streamChars = Math.max(0, (document.querySelector('main')?.innerText || '').length - baseLen);
+    }
+    for (const m of muts) for (const node of m.addedNodes) {
+      if (node.nodeType !== 1 || node.id === 'aria-inspector-host') continue;
+      const txt = (node.innerText || '').trim();
+      if (txt && txt.length < 90 && STATUS_RE.test(txt) && !txt.includes('\n')) logStatus(txt);
     }
   });
   mo.observe(document.body, { childList: true, subtree: true });
 
-  // Turn detection: Enter in a composer starts a turn; DOM quiet for 2.5s ends it.
   document.addEventListener('keydown', (e) => {
     const el = document.activeElement;
     const composer = el && (el.tagName === 'TEXTAREA' || el.isContentEditable);
     if (composer && e.key === 'Enter' && !e.shiftKey) {
-      state.turns++;
-      state.turnStart = Date.now();
+      state.turns++; state.turnStart = Date.now(); state.streaming = true; state.streamChars = 0;
       baseLen = (document.querySelector('main')?.innerText || '').length;
-      logStatus('Turn sent');
-      renderStats();
+      logStatus('Turn sent'); renderStats();
       const check = setInterval(() => {
         if (Date.now() - state.lastMutation > 2500 && Date.now() - state.turnStart > 3000) {
-          clearInterval(check);
-          const len = (document.querySelector('main')?.innerText || '').length;
-          const chars = Math.max(0, len - baseLen);
+          clearInterval(check); state.streaming = false;
+          const chars = Math.max(0, (document.querySelector('main')?.innerText || '').length - baseLen);
           state.estTokensOut += Math.round(chars / 4);
-          logStatus(`Turn finished in ${((Date.now() - state.turnStart) / 1000).toFixed(1)}s (~${Math.round(chars / 4)} tokens)`);
+          const secs = ((Date.now() - state.turnStart) / 1000).toFixed(1);
+          logStatus(`Turn finished in ${secs}s (~${Math.round(chars / 4)} tokens)`);
+          ipcRenderer.send('aria:turn-done', secs);
           renderStats();
         }
       }, 700);
@@ -173,31 +342,17 @@ function observe() {
 
 ipcRenderer.on('aria:net', (_e, ev) => {
   state.net.push(ev);
-  if (state.net.length > 600) state.net.splice(0, state.net.length - 600);
-  if (state.open && currentTab() === 'activity') render('activity');
-  renderStats();
+  if (state.net.length > 1500) state.net.splice(0, state.net.length - 1500);
+  if (state.open && currentTab() === 'activity' && !state.paused) render('activity');
 });
-
 ipcRenderer.on('aria:toggle-inspector', () => {
   if (!host) build();
   state.open = !state.open;
   host.style.display = state.open ? 'block' : 'none';
-  if (state.open) { renderStats(); render(currentTab()); }
+  if (state.open) { renderStats(); render(currentTab()); drawSpark(); }
 });
-
-// Ctrl+Shift+Q: main sends clipboard text; drop it into the composer.
-ipcRenderer.on('aria:insert-text', (_e, text) => {
-  const el = document.querySelector('textarea, [contenteditable="true"]');
-  if (!el) return;
-  el.focus();
-  if (el.tagName === 'TEXTAREA') {
-    const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
-    setter.call(el, (el.value ? el.value + '\n' : '') + text);
-    el.dispatchEvent(new Event('input', { bubbles: true }));
-  } else {
-    document.execCommand('insertText', false, text);
-  }
-});
+ipcRenderer.on('aria:palette', togglePalette);
+ipcRenderer.on('aria:insert-text', (_e, text) => insertText(text));
 
 window.addEventListener('DOMContentLoaded', observe);
 if (document.readyState !== 'loading') observe();

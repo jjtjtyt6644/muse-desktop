@@ -43,14 +43,25 @@ built-in inspector that shows what your agent is doing in real time.
 | `Ctrl+Shift+T` | Toggle the Inspector drawer |
 | `Ctrl+Shift+Q` | Paste clipboard contents into the composer |
 | `Ctrl+Shift+P` | Always-on-top toggle |
+| `Ctrl+Shift+K` | Command palette (every action, searchable) |
+
+### 🍎 Mac app parity
+Features the official Mac app has that Chrome doesn't, recreated for Windows:
+- **Quick chat** (`Alt+Space`) — a small floating chat card over whatever app is in front; `Esc` or the hotkey again closes it
+- **Floating button** — an always-on-top dinosaur button (tray menu toggle); click to reopen, **drop files onto it** to send their paths to the composer
+- **Menu-bar icon** — system tray with quick chat, floating button, keep-awake, update check, start-with-Windows
+- **Self-update check** — checks GitHub Releases on launch and from the tray, notifies when a newer version is out
+- **Keep screen awake** toggle for long agent tasks
 
 ### 🔍 Inspector drawer
 A dev-tools-style panel the web UI doesn't have:
-- **Activity log** — every network call the app makes (method, host, path, status, timing), streamed live
+- **Activity log** — every network call the app makes (method, host, path, status, timing), streamed live, with telemetry filtering, repeat collapsing, search, and pause
 - **Status timeline** — thinking / searching / tool-activity events with timestamps, plus per-turn duration
-- **Stats** — turns sent, estimated tokens received, network calls, session time
-- **Export chat to Markdown** in one click
-- **Scratchpad** that persists locally
+- **Stats** — turns sent, estimated tokens, live stream speed (tokens/sec), latency sparkline, session time
+- **Prompt snippets** — save go-to prompts, insert into the composer in one click
+- **Export chat to Markdown** and **inspector log to JSON** in one click
+- **Scratchpad** that persists locally, focus mode, accent themes, hotkey cheat sheet
+- **Turn-done notification** when a reply finishes while the window is hidden
 
 > Note: the Inspector shows only what reaches your machine. The model's
 > internal reasoning is never sent to the client and cannot be displayed.
