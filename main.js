@@ -20,6 +20,26 @@ let mini = false;
 let quickWin = null;
 let floatWin = null;
 let awakeId = null;
+// Wrapper settings — separate from Muse's built-in settings, persisted locally.
+const settingsFile = () => path.join(app.getPath('userData'), 'wrapper-settings.json');
+let settings = { startWithWindows: false, floatingButton: false, keepAwake: false,
+  alwaysOnTop: false, closeToTray: true, notifyTurnDone: true, autoUpdateCheck: true };
+function loadSettings() {
+  try { settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) }; } catch {}
+  return settings;
+}
+function saveSettings() { try { fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2)); } catch {} }
+function applySetting(key, value) {
+  settings[key] = value; saveSettings();
+  if (key === 'startWithWindows') app.setLoginItemSettings({ openAtLogin: value });
+  if (key === 'floatingButton') { const on = !!(floatWin && !floatWin.isDestroyed()); if (value !== on) toggleFloatButton(); }
+  if (key === 'keepAwake') {
+    if (value && awakeId == null) awakeId = powerSaveBlocker.start('prevent-display-sleep');
+    if (!value && awakeId != null) { powerSaveBlocker.stop(awakeId); awakeId = null; }
+  }
+  if (key === 'alwaysOnTop' && win) win.setAlwaysOnTop(value, 'floating');
+  return settings;
+}
 let prevBounds = null;
 
 const stateFile = () => path.join(app.getPath('userData'), 'window-state.json');
@@ -134,34 +154,43 @@ function toggleFloatButton() {
 }
 
 // Self-update check against GitHub Releases (Mac app parity).
-function checkForUpdates(manual) {
-  const https = require('https');
-  const req = https.get({
-    hostname: 'api.github.com',
-    path: '/repos/jjtjtyt6644/muse-desktop/releases/latest',
-    headers: { 'User-Agent': 'aria-desktop', Accept: 'application/vnd.github+json' },
-  }, (res) => {
-    let data = '';
-    res.on('data', (c) => data += c);
-    res.on('end', () => {
-      try {
-        const rel = JSON.parse(data);
-        const latest = String(rel.tag_name || '').replace(/^v/, '');
-        const current = app.getVersion();
-        const newer = latest && latest.localeCompare(current, undefined, { numeric: true }) > 0;
-        if (newer) {
-          const n = new Notification({ title: 'Aria update available',
-            body: `v${latest} is out (you have v${current}). Click to download.`, icon: ICON });
-          n.on('click', () => shell.openExternal(rel.html_url));
-          n.show();
-        } else if (manual) {
-          new Notification({ title: 'Aria', body: `You're on the latest version (v${current}).`, icon: ICON }).show();
-        }
-      } catch { if (manual) new Notification({ title: 'Aria', body: 'Update check failed.', icon: ICON }).show(); }
+function fetchLatestRelease() {
+  return new Promise((resolve) => {
+    const https = require('https');
+    const req = https.get({
+      hostname: 'api.github.com',
+      path: '/repos/jjtjtyt6644/muse-desktop/releases/latest',
+      headers: { 'User-Agent': 'aria-desktop', Accept: 'application/vnd.github+json' },
+    }, (res) => {
+      let data = '';
+      res.on('data', (c) => data += c);
+      res.on('end', () => {
+        try {
+          const rel = JSON.parse(data);
+          const latest = String(rel.tag_name || '').replace(/^v/, '');
+          const current = app.getVersion();
+          resolve({ latest, current, url: rel.html_url,
+            newer: !!latest && latest.localeCompare(current, undefined, { numeric: true }) > 0 });
+        } catch { resolve({ error: 'bad response', current: app.getVersion() }); }
+      });
     });
+    req.on('error', () => resolve({ error: 'offline', current: app.getVersion() }));
+    req.setTimeout(8000, () => { req.destroy(); resolve({ error: 'timeout', current: app.getVersion() }); });
   });
-  req.on('error', () => { if (manual) new Notification({ title: 'Aria', body: 'Update check failed (offline?).', icon: ICON }).show(); });
-  req.setTimeout(8000, () => req.destroy());
+}
+
+async function checkForUpdates(manual) {
+  const r = await fetchLatestRelease();
+  if (r.newer) {
+    const n = new Notification({ title: 'Aria update available',
+      body: `v${r.latest} is out (you have v${r.current}). Click to download.`, icon: ICON });
+    n.on('click', () => shell.openExternal(r.url));
+    n.show();
+  } else if (manual) {
+    new Notification({ title: 'Aria',
+      body: r.error ? 'Update check failed.' : `You're on the latest version (v${r.current}).`, icon: ICON }).show();
+  }
+  return r;
 }
 
 function createWindow() {
@@ -258,7 +287,7 @@ function createWindow() {
   win.webContents.on('render-process-gone', () => { if (!quitting) win.webContents.reload(); });
   win.on('close', (e) => {
     saveState();
-    if (!quitting) { e.preventDefault(); win.hide(); } // close = minimize to tray
+    if (!quitting && settings.closeToTray) { e.preventDefault(); win.hide(); } else if (!quitting) { quitting = true; app.quit(); }
   });
   win.on('resize', saveState);
   win.on('move', saveState);
@@ -271,10 +300,8 @@ function createTray() {
   const menu = Menu.buildFromTemplate([
     { label: 'Open Aria (Ctrl+Shift+A)', click: showWin },
     { label: 'Quick chat (Alt+Space)', click: toggleQuickChat },
-    { label: 'Floating button', type: 'checkbox', checked: false, click: toggleFloatButton },
-    { label: 'Keep screen awake', type: 'checkbox', checked: false,
-      click: (item) => { if (item.checked) awakeId = powerSaveBlocker.start('prevent-display-sleep');
-                         else if (awakeId != null) powerSaveBlocker.stop(awakeId); } },
+    { label: 'Floating button', type: 'checkbox', checked: settings.floatingButton, click: (i) => applySetting('floatingButton', i.checked) },
+    { label: 'Keep screen awake', type: 'checkbox', checked: settings.keepAwake, click: (i) => applySetting('keepAwake', i.checked) },
     { label: 'Check for updates…', click: () => checkForUpdates(true) },
     { label: 'Screenshot to chat (Ctrl+Shift+S)', click: screenshotToChat },
     { label: 'Mini mode (Ctrl+Shift+M)', click: toggleMini },
@@ -286,8 +313,8 @@ function createTray() {
     { type: 'separator' },
     {
       label: 'Start with Windows', type: 'checkbox',
-      checked: app.getLoginItemSettings().openAtLogin,
-      click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked }),
+      checked: settings.startWithWindows,
+      click: (item) => applySetting('startWithWindows', item.checked),
     },
     { type: 'separator' },
     { label: 'Quit Aria', click: () => { quitting = true; app.quit(); } },
@@ -336,13 +363,17 @@ if (!app.requestSingleInstanceLock()) {
       });
     });
     ipcMain.on('aria:screenshot', screenshotToChat);
+    ipcMain.handle('aria:check-updates', () => checkForUpdates(false));
+    ipcMain.handle('aria:get-settings', () => ({ ...settings, version: app.getVersion() }));
+    ipcMain.handle('aria:set-setting', (_e, key, value) => applySetting(key, value));
+    ipcMain.on('aria:open-url', (_e, url) => { if (/^https:\/\/github\.com\//.test(url)) shell.openExternal(url); });
     ipcMain.on('aria:float-click', showWin);
     ipcMain.on('aria:float-drop', (_e, paths) => {
       showWin();
       setTimeout(() => win.webContents.send('aria:insert-text', paths.join('\n')), 300);
     });
     ipcMain.on('aria:turn-done', (_e, secs) => {
-      if (win && (!win.isVisible() || !win.isFocused())) {
+      if (settings.notifyTurnDone && win && (!win.isVisible() || !win.isFocused())) {
         new Notification({ title: 'Aria', body: `Reply ready (took ${secs}s) — Ctrl+Shift+A to open.`, icon: ICON }).show();
         win.flashFrame(true);
       }
@@ -362,8 +393,12 @@ if (!app.requestSingleInstanceLock()) {
       });
       if (!canceled && filePath) fs.writeFileSync(filePath, md);
     });
+    loadSettings();
     createWindow();
     createTray();
+    if (settings.floatingButton) toggleFloatButton();
+    if (settings.keepAwake) awakeId = powerSaveBlocker.start('prevent-display-sleep');
+    if (settings.alwaysOnTop) win.setAlwaysOnTop(true, 'floating');
     globalShortcut.register('Control+Shift+A', toggleWindow);
     globalShortcut.register('Control+Shift+S', screenshotToChat);
     globalShortcut.register('Control+Shift+M', toggleMini);
@@ -372,7 +407,7 @@ if (!app.requestSingleInstanceLock()) {
     if (!globalShortcut.register('Alt+Space', toggleQuickChat)) {
       globalShortcut.register('Control+Alt+Space', toggleQuickChat);
     }
-    setTimeout(() => checkForUpdates(false), 15000);
+    if (settings.autoUpdateCheck) setTimeout(() => checkForUpdates(false), 15000);
     globalShortcut.register('Control+Shift+P', () => { if (win) win.setAlwaysOnTop(!win.isAlwaysOnTop(), 'floating'); });
     globalShortcut.register('Control+Shift+Q', () => {
       const text = clipboard.readText();

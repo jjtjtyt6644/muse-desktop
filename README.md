@@ -61,6 +61,8 @@ A dev-tools-style panel the web UI doesn't have:
 - **Prompt snippets** — save go-to prompts, insert into the composer in one click
 - **Export chat to Markdown** and **inspector log to JSON** in one click
 - **Scratchpad** that persists locally, focus mode, accent themes, hotkey cheat sheet
+- **Wrapper Settings tab** — start-with-Windows, floating button, keep-awake, always-on-top, close-to-tray, notifications, auto update check; stored locally and fully separate from Muse's built-in account settings, so nothing conflicts
+- **In-app update check** — version and update status in the Inspector header, with a download button when a newer release exists
 - **Turn-done notification** when a reply finishes while the window is hidden
 
 > Note: the Inspector shows only what reaches your machine. The model's

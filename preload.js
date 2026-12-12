@@ -67,7 +67,8 @@ function build() {
     kbd{background:#22262e;border:1px solid #333943;border-radius:5px;padding:1px 6px}
   </style>
   <div class="panel" style="--accent:${state.accent}">
-    <div class="head"><span class="dot"></span><b>Aria Inspector</b><span>Ctrl+Shift+T · palette Ctrl+Shift+K</span></div>
+    <div class="head"><span class="dot"></span><b>Aria Inspector</b><span id="ver">checking version…</span><span style="flex:1"></span><button id="upd">Check updates</button></div>
+    <div id="updbar" style="display:none;padding:8px 14px;border-bottom:1px solid #2b2f36"></div>
     <div class="stats" id="stats"></div>
     <div class="spark"><canvas id="spark" width="340" height="34"></canvas></div>
     <div class="tabs">
@@ -76,6 +77,7 @@ function build() {
       <button class="tab" data-tab="prompts">Prompts</button>
       <button class="tab" data-tab="notes">Scratchpad</button>
       <button class="tab" data-tab="keys">Keys</button>
+      <button class="tab" data-tab="settings">Wrapper Settings</button>
     </div>
     <div class="tools" id="tools">
       <input id="filter" placeholder="Filter…">
@@ -96,6 +98,8 @@ function build() {
   statsEl = root.getElementById('stats');
   root.querySelectorAll('.tab').forEach(tab => tab.addEventListener('click', () => switchTab(tab.dataset.tab)));
   root.getElementById('export').addEventListener('click', exportChat);
+  root.getElementById('upd').addEventListener('click', () => checkUpdates(true));
+  checkUpdates(false);
   root.getElementById('shot').addEventListener('click', () => ipcRenderer.send('aria:screenshot'));
   root.getElementById('mini').addEventListener('click', () => ipcRenderer.send('aria:mini'));
   root.getElementById('focus').addEventListener('click', toggleFocus);
@@ -105,6 +109,29 @@ function build() {
   root.getElementById('pause').addEventListener('click', (e) => { state.paused = !state.paused; e.target.textContent = state.paused ? 'Resume' : 'Pause'; });
   renderStats(); render('activity');
   setInterval(() => { renderStats(); drawSpark(); }, 4000);
+}
+
+async function checkUpdates(manual) {
+  const ver = root?.getElementById('ver');
+  const bar = root?.getElementById('updbar');
+  const btn = root?.getElementById('upd');
+  if (!ver) return;
+  if (manual && btn) btn.textContent = 'Checking…';
+  const r = await ipcRenderer.invoke('aria:check-updates');
+  if (btn) btn.textContent = 'Check updates';
+  ver.textContent = 'v' + r.current;
+  if (!bar) return;
+  if (r.newer) {
+    bar.style.display = 'block';
+    bar.innerHTML = `<span style="color:var(--accent)">Update available: v${esc(r.latest)}</span> <button id="upd-dl">Download</button>`;
+    bar.querySelector('#upd-dl').addEventListener('click', () => ipcRenderer.send('aria:open-url', r.url));
+  } else if (manual) {
+    bar.style.display = 'block';
+    bar.innerHTML = r.error
+      ? '<span class="bad">Update check failed (offline?).</span>'
+      : `<span class="ok">You're on the latest version (v${esc(r.current)}).</span>`;
+    setTimeout(() => { bar.style.display = 'none'; }, 6000);
+  }
 }
 
 function switchTab(name) {
@@ -177,6 +204,7 @@ function render(tab) {
     return;
   }
   if (tab === 'prompts') return renderPrompts();
+  if (tab === 'settings') return renderSettings();
   if (tab === 'timeline') {
     const rows = state.timeline.filter(e => !state.filter || e.text.toLowerCase().includes(state.filter));
     bodyEl.innerHTML = rows.length
@@ -201,6 +229,49 @@ function render(tab) {
       : '<div class="row dim">Network activity will appear here (telemetry hidden).</div>';
   }
   bodyEl.scrollTop = bodyEl.scrollHeight;
+}
+
+async function renderSettings() {
+  const s = await ipcRenderer.invoke('aria:get-settings');
+  const row = (key, label, desc) => `
+    <div class="row" style="display:flex;align-items:center;gap:10px">
+      <input type="checkbox" data-set="${key}" ${s[key] ? 'checked' : ''} style="width:16px;height:16px;accent-color:var(--accent)">
+      <div><b style="color:#fff">${label}</b><br><span class="dim">${desc}</span></div>
+    </div>`;
+  bodyEl.innerHTML = `
+    <div class="row" style="border-bottom:1px solid #333943;padding-bottom:10px">
+      <b style="color:var(--accent);font-size:13px">Wrapper settings</b>
+      <div class="dim">These control only this desktop app (Aria Desktop v${esc(s.version)}). They are stored locally on this PC and never touch your Muse account.</div>
+    </div>
+    ${row('startWithWindows', 'Start with Windows', 'Launch Aria when you sign in')}
+    ${row('floatingButton', 'Floating button', 'Always-on-top dino; click to open, drop files to share')}
+    ${row('keepAwake', 'Keep screen awake', 'Prevent display sleep during long tasks')}
+    ${row('alwaysOnTop', 'Always on top', 'Keep the Aria window above other apps')}
+    ${row('closeToTray', 'Close to tray', 'Closing the window hides Aria instead of quitting')}
+    ${row('notifyTurnDone', 'Turn-done notifications', 'Notify when a reply finishes while hidden')}
+    ${row('autoUpdateCheck', 'Auto update check', 'Check GitHub Releases on launch')}
+    <div class="row" style="display:flex;align-items:center;gap:10px">
+      <input type="checkbox" id="set-telemetry" ${state.hideTelemetry ? 'checked' : ''} style="width:16px;height:16px;accent-color:var(--accent)">
+      <div><b style="color:#fff">Hide telemetry in Activity</b><br><span class="dim">Filter falco/logging calls from the log</span></div>
+    </div>
+    <div class="row"><button id="set-accent">Cycle inspector accent</button>
+      <span class="dim"> current: <span style="color:var(--accent)">■</span> ${esc(state.accent)}</span></div>
+    <div class="row" style="border-top:1px solid #333943;padding-top:12px;margin-top:6px">
+      <b style="color:#fff;font-size:13px">Muse settings (built-in)</b>
+      <div class="dim">Account, connectors, usage, appearance and everything about Aria herself live in Muse's own settings — bottom of the left sidebar in the main window. Wrapper settings above never override them.</div>
+      <button id="set-open-muse" style="margin-top:8px">Hide inspector to reach Muse settings</button>
+    </div>`;
+  bodyEl.querySelectorAll('[data-set]').forEach(cb => cb.addEventListener('change', async () => {
+    await ipcRenderer.invoke('aria:set-setting', cb.dataset.set, cb.checked);
+  }));
+  root.getElementById('set-telemetry').addEventListener('change', (e) => {
+    state.hideTelemetry = e.target.checked;
+    const t = root.getElementById('telemetry'); if (t) t.checked = e.target.checked;
+  });
+  root.getElementById('set-accent').addEventListener('click', () => { cycleAccent(); renderSettings(); });
+  root.getElementById('set-open-muse').addEventListener('click', () => {
+    state.open = false; host.style.display = 'none';
+  });
 }
 
 function getSnippets() {
