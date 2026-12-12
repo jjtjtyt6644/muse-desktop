@@ -260,6 +260,7 @@ async function renderSettings() {
       <b style="color:#fff;font-size:13px">Muse settings (built-in)</b>
       <div class="dim">Account, connectors, usage, appearance and everything about Aria herself live in Muse's own settings — bottom of the left sidebar in the main window. Wrapper settings above never override them.</div>
       <button id="set-open-muse" style="margin-top:8px">Hide inspector to reach Muse settings</button>
+      <button id="set-welcome" style="margin-top:8px;margin-left:6px">Replay welcome screen</button>
     </div>`;
   bodyEl.querySelectorAll('[data-set]').forEach(cb => cb.addEventListener('change', async () => {
     await ipcRenderer.invoke('aria:set-setting', cb.dataset.set, cb.checked);
@@ -269,6 +270,7 @@ async function renderSettings() {
     const t = root.getElementById('telemetry'); if (t) t.checked = e.target.checked;
   });
   root.getElementById('set-accent').addEventListener('click', () => { cycleAccent(); renderSettings(); });
+  root.getElementById('set-welcome').addEventListener('click', () => window.__ariaWelcome());
   root.getElementById('set-open-muse').addEventListener('click', () => {
     state.open = false; host.style.display = 'none';
   });
@@ -427,3 +429,97 @@ ipcRenderer.on('aria:insert-text', (_e, text) => insertText(text));
 
 window.addEventListener('DOMContentLoaded', observe);
 if (document.readyState !== 'loading') observe();
+
+
+
+// ---- Welcome screen: first launch + every version update ----
+function showWelcome(version, update) {
+  const accent = localStorage.getItem('aria-accent') || '#b8f5d0';
+  const host2 = document.createElement('div');
+  host2.style.cssText = 'position:fixed;inset:0;z-index:2147483646;display:flex;align-items:center;justify-content:center;background:rgba(8,10,12,.72);backdrop-filter:blur(14px);opacity:0;transition:opacity .45s ease';
+  const features = [
+    ['Alt+Space', 'Quick chat', 'Summon Aria over any app, Esc to dismiss'],
+    ['Ctrl+Shift+T', 'Inspector', 'Network activity, timeline, stream speed, prompts'],
+    ['Ctrl+Shift+K', 'Command palette', 'Every wrapper action, searchable'],
+    ['Ctrl+Shift+S', 'Screenshot to chat', 'Capture your screen, paste with Ctrl+V'],
+    ['Ctrl+Shift+M', 'Mini panel', 'Dock Aria to the edge, always on top'],
+    ['Tray icon', 'Floating button + settings', 'Drop files on the dino; Wrapper Settings live in the Inspector'],
+  ];
+  host2.innerHTML = `
+  <style>
+    @keyframes aw-up { from { opacity:0; transform:translateY(26px) scale(.985) } to { opacity:1; transform:none } }
+    @keyframes aw-float { 0%,100% { transform:translateY(0) rotate(-2deg) } 50% { transform:translateY(-10px) rotate(2deg) } }
+    @keyframes aw-ring { 0% { transform:scale(.7); opacity:.7 } 100% { transform:scale(1.5); opacity:0 } }
+    @keyframes aw-shine { from { background-position:0% 50% } to { background-position:200% 50% } }
+    .aw-card { animation:aw-up .6s cubic-bezier(.2,.9,.25,1.15) both }
+    .aw-feat { animation:aw-up .55s cubic-bezier(.2,.9,.25,1.1) both; transition:transform .18s ease,border-color .18s ease }
+    .aw-feat:hover { transform:translateY(-3px); border-color:${accent} !important }
+    .aw-btn { transition:transform .15s ease,filter .15s ease } .aw-btn:hover { transform:translateY(-1px); filter:brightness(1.08) }
+  </style>
+  <div class="aw-card" style="width:min(680px,92vw);max-height:92vh;overflow:auto;background:linear-gradient(160deg,#171a1f,#101216 60%);color:#e8eaed;border:1px solid #2b2f36;border-radius:22px;padding:34px 38px 28px;font:14px/1.55 system-ui,sans-serif;box-shadow:0 30px 90px rgba(0,0,0,.65)">
+    <div style="text-align:center">
+      <div style="position:relative;width:92px;height:92px;margin:0 auto 6px">
+        <div style="position:absolute;inset:0;border-radius:50%;border:2px solid ${accent};animation:aw-ring 2.2s ease-out infinite"></div>
+        <div style="position:absolute;inset:6px;border-radius:50%;background:radial-gradient(circle at 35% 30%,${accent},#3a4a42 75%);display:flex;align-items:center;justify-content:center;font-size:44px;animation:aw-float 3.4s ease-in-out infinite">🦕</div>
+      </div>
+      <div style="font-size:27px;font-weight:800;letter-spacing:-.02em;background:linear-gradient(90deg,#fff,${accent},#fff);background-size:200% auto;-webkit-background-clip:text;background-clip:text;color:transparent;animation:aw-shine 3s linear infinite">Welcome to Aria Desktop</div>
+      <div style="color:#9aa0a6;margin-top:6px">v${version} · an unofficial Windows app for Muse — same account, same Aria,<br>plus everything the browser can't do.</div>
+      ${update && update.newer ? `<div style="margin-top:12px;color:${accent};font-weight:700">Update available: v${update.latest} <button id="aw-dl" class="aw-btn" style="margin-left:8px;background:${accent};color:#111;border:none;border-radius:8px;padding:5px 12px;cursor:pointer;font-weight:700">Download</button></div>` : ''}
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:24px 0 8px">
+      ${features.map((f, i) => `
+      <div class="aw-feat" style="animation-delay:${0.12 + i * 0.07}s;background:#191c21;border:1px solid #262a31;border-radius:14px;padding:13px 15px">
+        <span style="display:inline-block;background:#23262c;border:1px solid #333943;border-bottom-width:2px;border-radius:6px;padding:1px 8px;font:600 11px ui-monospace,monospace;color:${accent}">${f[0]}</span>
+        <div style="font-weight:700;margin-top:7px">${f[1]}</div>
+        <div style="color:#9aa0a6;font-size:12.5px">${f[2]}</div>
+      </div>`).join('')}
+    </div>
+    <div style="color:#9aa0a6;font-size:12.5px;text-align:center;margin:10px 0 18px">
+      Wrapper Settings (startup, floating button, updates) are separate from Muse's built-in settings — find them in the Inspector, last tab.
+    </div>
+    <div style="display:flex;gap:10px;justify-content:center">
+      <button id="aw-go" class="aw-btn" style="background:${accent};color:#111;border:none;border-radius:11px;padding:11px 26px;cursor:pointer;font-weight:800;font-size:14px">Get started</button>
+      <button id="aw-insp" class="aw-btn" style="background:#23262c;color:#e8eaed;border:1px solid #333943;border-radius:11px;padding:11px 20px;cursor:pointer;font-weight:600">Open Inspector</button>
+      <button id="aw-upd" class="aw-btn" style="background:#23262c;color:#e8eaed;border:1px solid #333943;border-radius:11px;padding:11px 20px;cursor:pointer;font-weight:600">Check updates</button>
+    </div>
+    <div id="aw-msg" style="text-align:center;color:#9aa0a6;margin-top:12px;min-height:18px"></div>
+  </div>`;
+  document.body.appendChild(host2);
+  requestAnimationFrame(() => { host2.style.opacity = '1'; });
+  const close = () => { host2.style.opacity = '0'; setTimeout(() => host2.remove(), 450); };
+  host2.querySelector('#aw-go').addEventListener('click', close);
+  host2.querySelector('#aw-insp').addEventListener('click', () => { close(); toggle(); switchTab('settings'); });
+  const dl = host2.querySelector('#aw-dl');
+  if (dl) dl.addEventListener('click', () => ipcRenderer.send('aria:open-url', update.url));
+  host2.querySelector('#aw-upd').addEventListener('click', async (e) => {
+    e.target.textContent = 'Checking…';
+    const r = await ipcRenderer.invoke('aria:check-updates');
+    host2.querySelector('#aw-msg').textContent = r.newer
+      ? `v${r.latest} is available — use the Download button above or in the Inspector.`
+      : r.error ? 'Update check failed (offline?).' : `You're on the latest version (v${r.current}).`;
+    e.target.textContent = 'Check updates';
+  });
+  host2.addEventListener('click', (e) => { if (e.target === host2) close(); });
+}
+
+async function maybeWelcome() {
+  if (window.top !== window) return;
+  let version = '';
+  try { version = (await ipcRenderer.invoke('aria:get-settings')).version; } catch {}
+  const seen = localStorage.getItem('aria-seen-version');
+  let update = null;
+  try { update = await ipcRenderer.invoke('aria:check-updates'); } catch {}
+  if (version && seen !== version) {
+    localStorage.setItem('aria-seen-version', version);
+    showWelcome(version, update);
+  } else if (update && update.newer) {
+    showWelcome(version, update);
+  }
+}
+window.__ariaWelcome = async () => {
+  let version = '';
+  try { version = (await ipcRenderer.invoke('aria:get-settings')).version; } catch {}
+  showWelcome(version, null);
+};
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(maybeWelcome, 1800));
+else setTimeout(maybeWelcome, 1800);
