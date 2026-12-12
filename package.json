@@ -1,0 +1,50 @@
+{
+  "author": "Junyu",
+  "build": {
+    "appId": "ai.muse.aria-desktop",
+    "files": [
+      "main.js",
+      "preload.js",
+      "assets/**",
+      "package.json"
+    ],
+    "nsis": {
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "oneClick": false,
+      "shortcutName": "Aria"
+    },
+    "portable": {
+      "artifactName": "Aria-Desktop-${version}-portable.exe"
+    },
+    "productName": "Aria",
+    "win": {
+      "artifactName": "Aria-Desktop-${version}-${arch}.${ext}",
+      "icon": "build/icon.ico",
+      "signAndEditExecutable": false,
+      "target": [
+        "portable",
+        "nsis"
+      ]
+    }
+  },
+  "description": "Unofficial Windows desktop app for Muse (muse.ai) with tray, global hotkeys, screenshot-to-chat and a live inspector",
+  "devDependencies": {
+    "electron": "^33.4.11",
+    "electron-builder": "^26.0.12"
+  },
+  "license": "MIT",
+  "main": "main.js",
+  "name": "aria-desktop",
+  "scripts": {
+    "dist": "electron-builder --win portable nsis --x64",
+    "start": "electron ."
+  },
+  "version": "1.2.0",
+  "homepage": "https://github.com/jjtjtyt6644/aria-desktop",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jjtjtyt6644/aria-desktop.git"
+  }
+}

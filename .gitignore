@@ -1,0 +1,8 @@
+node_modules/
+dist/
+win-unpacked/
+*.exe
+*.zip
+*.nsis.7z
+builder-debug.yml
+.DS_Store

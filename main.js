@@ -1,0 +1,276 @@
+// Aria Desktop — unofficial Windows wrapper for muse.ai, built for Junyu.
+// The web app is the real Aria; this shell adds what a browser tab can't:
+// tray + global hotkeys, screenshot-to-clipboard, mini always-on-top mode,
+// taskbar flash on replies, right-click menu, zoom/find, spellcheck.
+const { app, BrowserWindow, Tray, Menu, globalShortcut, shell, nativeImage,
+        session, desktopCapturer, clipboard, screen, Notification, ipcMain, dialog } = require('electron');
+const path = require('path');
+const fs = require('fs');
+
+const HOME_URL = 'https://muse.ai';
+const ICON = path.join(__dirname, 'assets', 'icon.png');
+// Present as regular Chrome on Windows so Google/Meta sign-in flows
+// don't reject the embedded browser as a disallowed user agent.
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+let win = null;
+let tray = null;
+let quitting = false;
+let mini = false;
+let prevBounds = null;
+
+const stateFile = () => path.join(app.getPath('userData'), 'window-state.json');
+function loadState() {
+  try { return JSON.parse(fs.readFileSync(stateFile(), 'utf8')); } catch { return {}; }
+}
+function saveState() {
+  if (!win || mini) return;
+  const b = win.getBounds();
+  try { fs.writeFileSync(stateFile(), JSON.stringify({ ...b, maximized: win.isMaximized() })); } catch {}
+}
+
+function isInternal(url) {
+  try {
+    const h = new URL(url).hostname;
+    return h === 'muse.ai' || h.endsWith('.muse.ai') ||
+           h === 'meta.ai' || h.endsWith('.meta.ai') ||
+           h.endsWith('.facebook.com') || h.endsWith('.instagram.com') ||
+           h === 'accounts.google.com' || h.endsWith('.google.com');
+  } catch { return false; }
+}
+
+function showWin() { if (win) { win.show(); win.focus(); win.flashFrame(false); } }
+
+function toggleWindow() {
+  if (!win) return createWindow();
+  if (win.isVisible() && win.isFocused()) win.hide();
+  else showWin();
+}
+
+// Ctrl+Shift+M: narrow always-on-top panel docked to the right edge.
+function toggleMini() {
+  if (!win) return;
+  if (!mini) {
+    prevBounds = win.getBounds();
+    const { workArea } = screen.getDisplayMatching(prevBounds);
+    win.setAlwaysOnTop(true, 'floating');
+    win.setBounds({ x: workArea.x + workArea.width - 440, y: workArea.y, width: 440, height: workArea.height });
+    mini = true;
+  } else {
+    win.setAlwaysOnTop(false);
+    if (prevBounds) win.setBounds(prevBounds);
+    mini = false;
+  }
+  showWin();
+}
+
+// Ctrl+Shift+S: screenshot the primary display to the clipboard, then
+// pop Aria open so Junyu can just Ctrl+V it into chat.
+async function screenshotToChat() {
+  try {
+    const display = screen.getPrimaryDisplay();
+    const { width, height } = display.size;
+    const scale = display.scaleFactor || 1;
+    const sources = await desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize: { width: Math.round(width * scale), height: Math.round(height * scale) },
+    });
+    const src = sources.find(s => String(s.display_id) === String(display.id)) || sources[0];
+    if (!src) return;
+    clipboard.writeImage(src.thumbnail);
+    showWin();
+    new Notification({ title: 'Aria', body: 'Screenshot copied — press Ctrl+V in chat to send it to me.', icon: ICON }).show();
+  } catch (e) { /* capture unavailable; stay silent */ }
+}
+
+function createWindow() {
+  const s = loadState();
+  win = new BrowserWindow({
+    width: s.width || 1280,
+    height: s.height || 860,
+    x: s.x, y: s.y,
+    minWidth: 380, minHeight: 500,
+    title: 'Aria',
+    icon: ICON,
+    autoHideMenuBar: true,
+    backgroundColor: '#111111',
+    webPreferences: {
+      partition: 'persist:aria',
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: true,
+      preload: path.join(__dirname, 'preload.js'),
+    },
+  });
+  if (s.maximized) win.maximize();
+  win.webContents.setUserAgent(UA);
+  win.loadURL(HOME_URL);
+
+  // External links open in the default browser; sign-in stays inside.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (isInternal(url)) return { action: 'allow' };
+    shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (e, url) => {
+    if (!isInternal(url)) { e.preventDefault(); shell.openExternal(url); }
+  });
+
+  // Right-click menu (Electron has none by default).
+  win.webContents.on('context-menu', (_e, params) => {
+    const items = [];
+    if (params.misspelledWord) {
+      for (const sug of params.dictionarySuggestions.slice(0, 5)) {
+        items.push({ label: sug, click: () => win.webContents.replaceMisspelling(sug) });
+      }
+      if (items.length) items.push({ type: 'separator' });
+    }
+    if (params.isEditable) {
+      items.push(
+        { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' },
+      );
+    } else if (params.selectionText) {
+      items.push(
+        { role: 'copy' },
+        { label: 'Ask Aria about this', click: () => { clipboard.writeText(params.selectionText); showWin(); } },
+        { label: 'Search the web', click: () => shell.openExternal('https://www.google.com/search?q=' + encodeURIComponent(params.selectionText)) },
+      );
+    }
+    if (params.linkURL) {
+      items.push({ label: 'Open link in browser', click: () => shell.openExternal(params.linkURL) },
+                 { label: 'Copy link', click: () => clipboard.writeText(params.linkURL) });
+    }
+    items.push({ type: 'separator' },
+      { label: 'Screenshot to chat (Ctrl+Shift+S)', click: screenshotToChat },
+      { label: mini ? 'Exit mini mode (Ctrl+Shift+M)' : 'Mini mode (Ctrl+Shift+M)', click: toggleMini },
+      { label: 'Reload', click: () => win.webContents.reload() });
+    Menu.buildFromTemplate(items).popup();
+  });
+
+  // Zoom + find shortcuts.
+  win.webContents.on('before-input-event', (e, input) => {
+    if (input.type !== 'keyDown') return;
+    const mod = input.control || input.meta;
+    if (mod && (input.key === '=' || input.key === '+')) { win.webContents.setZoomLevel(win.webContents.getZoomLevel() + 0.5); e.preventDefault(); }
+    else if (mod && input.key === '-') { win.webContents.setZoomLevel(win.webContents.getZoomLevel() - 0.5); e.preventDefault(); }
+    else if (mod && input.key === '0') { win.webContents.setZoomLevel(0); e.preventDefault(); }
+    else if (mod && input.key.toLowerCase() === 'f') {
+      win.webContents.executeJavaScript(`window.find(prompt('Find in page:') || '')`).catch(() => {});
+      e.preventDefault();
+    }
+  });
+
+  // Flash the taskbar when the page title gains an unread count while hidden.
+  win.webContents.on('page-title-updated', (_e, title) => {
+    const m = title.match(/\((\d+)\)/);
+    if (m && (!win.isVisible() || !win.isFocused())) {
+      win.flashFrame(true);
+      win.setOverlayIcon(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }), `${m[1]} unread`);
+    } else {
+      win.flashFrame(false);
+      win.setOverlayIcon(null, '');
+    }
+  });
+  win.on('focus', () => { win.flashFrame(false); win.setOverlayIcon(null, ''); });
+
+  win.webContents.on('render-process-gone', () => { if (!quitting) win.webContents.reload(); });
+  win.on('close', (e) => {
+    saveState();
+    if (!quitting) { e.preventDefault(); win.hide(); } // close = minimize to tray
+  });
+  win.on('resize', saveState);
+  win.on('move', saveState);
+}
+
+function createTray() {
+  const img = nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 });
+  tray = new Tray(img);
+  tray.setToolTip('Aria — Ctrl+Shift+A');
+  const menu = Menu.buildFromTemplate([
+    { label: 'Open Aria (Ctrl+Shift+A)', click: showWin },
+    { label: 'Screenshot to chat (Ctrl+Shift+S)', click: screenshotToChat },
+    { label: 'Mini mode (Ctrl+Shift+M)', click: toggleMini },
+    { label: 'Inspector (Ctrl+Shift+T)', click: () => { showWin(); win.webContents.send('aria:toggle-inspector'); } },
+    { label: 'Always on top (Ctrl+Shift+P)', click: () => win.setAlwaysOnTop(!win.isAlwaysOnTop(), 'floating') },
+    { label: 'Reload', click: () => win.webContents.reload() },
+    { label: 'Open muse.ai in browser', click: () => shell.openExternal(HOME_URL) },
+    { type: 'separator' },
+    {
+      label: 'Start with Windows', type: 'checkbox',
+      checked: app.getLoginItemSettings().openAtLogin,
+      click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked }),
+    },
+    { type: 'separator' },
+    { label: 'Quit Aria', click: () => { quitting = true; app.quit(); } },
+  ]);
+  tray.setContextMenu(menu);
+  tray.on('click', toggleWindow);
+}
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', showWin);
+  app.whenReady().then(() => {
+    const ses = session.fromPartition('persist:aria');
+    ses.setUserAgent(UA);
+    // Allow web notifications + mic (voice notes) from muse.ai only.
+    ses.setPermissionRequestHandler((_wc, permission, cb, details) => {
+      const ok = ['notifications', 'media'].includes(permission) && isInternal(details.requestingUrl || '');
+      cb(ok);
+    });
+    // Inspector activity feed: log muse.ai/meta.ai requests (path only,
+    // query strings stripped) and stream them to the overlay.
+    const pending = new Map();
+    const filter = { urls: ['https://muse.ai/*', 'https://*.muse.ai/*', 'https://*.meta.ai/*'] };
+    ses.webRequest.onBeforeRequest(filter, (d, cb) => { pending.set(d.id, Date.now()); cb({}); });
+    const done = (d) => {
+      if (!win || win.isDestroyed()) return;
+      try {
+        const u = new URL(d.url);
+        win.webContents.send('aria:net', {
+          t: Date.now(), method: d.method, host: u.hostname, path: u.pathname,
+          status: d.statusCode || 0, type: d.resourceType,
+          ms: pending.has(d.id) ? Date.now() - pending.get(d.id) : null,
+        });
+      } catch {}
+      pending.delete(d.id);
+    };
+    ses.webRequest.onCompleted(filter, done);
+    ses.webRequest.onErrorOccurred(filter, (d) => done({ ...d, statusCode: 0 }));
+    // Download finished -> notification + reveal.
+    ses.on('will-download', (_e, item) => {
+      item.once('done', (_e2, state2) => {
+        if (state2 === 'completed') {
+          new Notification({ title: 'Aria', body: `Downloaded ${item.getFilename()}`, icon: ICON }).show();
+        }
+      });
+    });
+    ipcMain.on('aria:screenshot', screenshotToChat);
+    ipcMain.on('aria:mini', toggleMini);
+    ipcMain.on('aria:export', async (_e, md) => {
+      const { canceled, filePath } = await dialog.showSaveDialog(win, {
+        title: 'Export chat', defaultPath: `aria-chat-${new Date().toISOString().slice(0, 10)}.md`,
+        filters: [{ name: 'Markdown', extensions: ['md'] }],
+      });
+      if (!canceled && filePath) fs.writeFileSync(filePath, md);
+    });
+    createWindow();
+    createTray();
+    globalShortcut.register('Control+Shift+A', toggleWindow);
+    globalShortcut.register('Control+Shift+S', screenshotToChat);
+    globalShortcut.register('Control+Shift+M', toggleMini);
+    globalShortcut.register('Control+Shift+T', () => { showWin(); win.webContents.send('aria:toggle-inspector'); });
+    globalShortcut.register('Control+Shift+P', () => { if (win) win.setAlwaysOnTop(!win.isAlwaysOnTop(), 'floating'); });
+    globalShortcut.register('Control+Shift+Q', () => {
+      const text = clipboard.readText();
+      showWin();
+      if (text) setTimeout(() => win.webContents.send('aria:insert-text', text), 250);
+    });
+    app.on('activate', () => { if (!win) createWindow(); else showWin(); });
+  });
+  app.on('before-quit', () => { quitting = true; });
+  app.on('will-quit', () => globalShortcut.unregisterAll());
+  app.on('window-all-closed', () => { /* stay alive in tray */ });
+}
