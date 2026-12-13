@@ -193,6 +193,26 @@ async function checkForUpdates(manual) {
   return r;
 }
 
+let lastRecovery = 0;
+async function hardReload() {
+  if (!win) return;
+  try { await win.webContents.session.clearCache(); } catch {}
+  win.webContents.reloadIgnoringCache();
+}
+function watchForBrokenPage() {
+  win.webContents.on('did-finish-load', async () => {
+    try {
+      const broken = await win.webContents.executeJavaScript(
+        `document.body && document.body.innerText.slice(0,400).includes('__HATCH_PREHYDRATION')`);
+      if (broken && Date.now() - lastRecovery > 300000) {
+        lastRecovery = Date.now();
+        new Notification({ title: 'Aria', body: 'Page loaded broken — clearing cache and reloading.', icon: ICON }).show();
+        hardReload();
+      }
+    } catch {}
+  });
+}
+
 function createWindow() {
   const s = loadState();
   win = new BrowserWindow({
