@@ -4,6 +4,10 @@
 // Everything is observed client-side; Aria's internal reasoning never
 // reaches the browser and is not shown.
 const { ipcRenderer } = require('electron');
+if (window.__ariaInjected) { /* already running in this page */ }
+window.__ariaInjected = true;
+window.addEventListener('online', () => ipcRenderer.send('aria:net-status', true));
+window.addEventListener('offline', () => ipcRenderer.send('aria:net-status', false));
 
 const TELEMETRY = /\/(falco|metaconfig|logging|analytics|telemetry|beacon)/i;
 const state = {

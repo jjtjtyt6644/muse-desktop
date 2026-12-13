@@ -194,23 +194,43 @@ async function checkForUpdates(manual) {
 }
 
 let lastRecovery = 0;
+let retryTimer = null;
+let retryCount = 0;
 async function hardReload() {
   if (!win) return;
   try { await win.webContents.session.clearCache(); } catch {}
   win.webContents.reloadIgnoringCache();
 }
+function scheduleRetry() {
+  if (retryTimer) return;
+  const delay = Math.min(3000 * Math.pow(2, retryCount), 30000);
+  retryCount++;
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    if (win && !win.isDestroyed()) win.webContents.reloadIgnoringCache();
+  }, delay);
+}
 function watchForBrokenPage() {
-  win.webContents.on('did-finish-load', async () => {
+  const wc = win.webContents;
+  wc.on('did-finish-load', async () => {
+    retryCount = 0;
     try {
-      const broken = await win.webContents.executeJavaScript(
-        `document.body && document.body.innerText.slice(0,400).includes('__HATCH_PREHYDRATION')`);
-      if (broken && Date.now() - lastRecovery > 300000) {
+      const broken = await wc.executeJavaScript(
+        `(() => { const t = document.body ? document.body.innerText.slice(0,600) : '';
+           return t.includes('__HATCH_PREHYDRATION') || t.includes('data-sonner-toaster') || t.includes('chrome-extension://'); })()`);
+      if (broken && Date.now() - lastRecovery > 120000) {
         lastRecovery = Date.now();
         new Notification({ title: 'Aria', body: 'Page loaded broken — clearing cache and reloading.', icon: ICON }).show();
         hardReload();
       }
     } catch {}
   });
+  wc.on('did-fail-load', (_e, code, _desc, _url, isMainFrame) => {
+    if (!isMainFrame || code === -3) return; // -3 = aborted (normal navigation)
+    scheduleRetry();
+  });
+  wc.on('render-process-gone', () => scheduleRetry());
+  wc.on('unresponsive', () => scheduleRetry());
 }
 
 function createWindow() {
@@ -392,7 +412,17 @@ if (!app.requestSingleInstanceLock()) {
       showWin();
       setTimeout(() => win.webContents.send('aria:insert-text', paths.join('\n')), 300);
     });
-    ipcMain.on('aria:turn-done', (_e, secs) => {
+    ipcMain.on('aria:net-status', (_e, online) => {
+  if (online && win && !win.isDestroyed()) {
+    // Internet came back: if page is broken/stale, fresh reload fixes it
+    win.webContents.executeJavaScript(
+      `document.body ? document.body.innerText.slice(0,300) : ''`
+    ).then((t) => {
+      if (t.includes('__HATCH') || t.length < 20) hardReload();
+    }).catch(() => hardReload());
+  }
+});
+ipcMain.on('aria:turn-done', (_e, secs) => {
       if (settings.notifyTurnDone && win && (!win.isVisible() || !win.isFocused())) {
         new Notification({ title: 'Aria', body: `Reply ready (took ${secs}s) — Ctrl+Shift+A to open.`, icon: ICON }).show();
         win.flashFrame(true);
