@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Aria</title>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; -webkit-app-region: drag;
+    font: 13px/1.4 -apple-system, 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; color: #e8ebef; }
+  .card { position: absolute; inset: 10px; border-radius: 22px; display: grid; place-items: center; align-content: center; gap: 18px;
+    background: radial-gradient(120% 90% at 50% 30%, #1a2029 0%, #0c0e12 70%); border: 1px solid rgba(255,255,255,.07);
+    box-shadow: 0 20px 50px rgba(0,0,0,.55); animation: in .5s cubic-bezier(.22,1,.36,1) both; transition: opacity .25s ease, transform .25s ease; }
+  body.out .card { opacity: 0; transform: scale(.97); }
+  @keyframes in { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
+
+  .mark { width: 104px; height: 104px; position: relative; }
+  .mark::before { content: ''; position: absolute; inset: -28px; border-radius: 50%;
+    background: radial-gradient(circle, rgba(142,203,255,.28), transparent 65%); animation: breathe 2.4s ease-in-out infinite; }
+  @keyframes breathe { 0%,100% { opacity: .5; transform: scale(.9); } 50% { opacity: 1; transform: scale(1.05); } }
+  svg { position: relative; width: 100%; height: 100%; overflow: visible; }
+  .a { stroke-dasharray: 1200; stroke-dashoffset: 1200; animation: draw 1s .15s cubic-bezier(.65,0,.35,1) forwards; }
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+  .spark { transform-origin: 512px 596px; transform: scale(0) rotate(-90deg);
+    animation: pop .6s .9s cubic-bezier(.34,1.56,.64,1) forwards, twinkle 2.4s 1.6s ease-in-out infinite; }
+  @keyframes pop { to { transform: scale(1) rotate(0); } }
+  @keyframes twinkle { 0%,100% { transform: scale(1) rotate(0); } 50% { transform: scale(.82) rotate(45deg); } }
+
+  .word { font-size: 20px; font-weight: 700; letter-spacing: .02em; opacity: 0; animation: fade .5s .7s ease forwards; }
+  .status { color: #8b94a1; font-size: 12px; height: 16px; opacity: 0; animation: fade .5s 1s ease forwards; }
+  @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  .bar { width: 140px; height: 3px; border-radius: 3px; background: rgba(255,255,255,.07); overflow: hidden; opacity: 0; animation: fade .5s 1s ease forwards; }
+  .bar i { display: block; width: 40%; height: 100%; border-radius: 3px; background: linear-gradient(90deg, #b8f5d0, #8ecbff, #f7a8c4);
+    animation: slide 1.3s cubic-bezier(.65,0,.35,1) infinite; }
+  @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+  @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; } .a { stroke-dashoffset: 0; } .spark { transform: none; } .word, .status, .bar { opacity: 1; } }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="mark">
+      <svg viewBox="0 0 1024 1024">
+        <defs>
+          <linearGradient id="s" x1="0.15" y1="1" x2="0.85" y2="0">
+            <stop offset="0" stop-color="#b8f5d0"/><stop offset="0.55" stop-color="#8ecbff"/><stop offset="1" stop-color="#f7a8c4"/>
+          </linearGradient>
+        </defs>
+        <path class="a" d="M292 790 L512 236 L732 790" fill="none" stroke="url(#s)" stroke-width="124" stroke-linecap="round" stroke-linejoin="round"/>
+        <path class="spark" d="M512 496 C521 566 541 586 611 596 C541 606 521 626 512 696 C503 626 483 606 413 596 C483 586 503 566 512 496 Z" fill="#fff"/>
+      </svg>
+    </div>
+    <div class="word">Aria</div>
+    <div class="bar"><i></i></div>
+    <div class="status">Connecting to Muse…</div>
+  </div>
+</body>
+</html>

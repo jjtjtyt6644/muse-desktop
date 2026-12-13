@@ -1,6 +1,8 @@
 <div align="center">
 
-# 🦕 Aria Desktop
+<img src="assets/logo.svg" alt="Aria Desktop logo" width="112">
+
+# Aria Desktop
 
 **An unofficial Windows desktop app for [Muse](https://muse.ai), Meta's personal AI agent.**
 
@@ -24,6 +26,19 @@ built-in inspector that shows what your agent is doing in real time.
 
 ---
 
+## 🆕 What's new in 1.4.0
+
+- **New look** — a new Aria mark (a gradient "A" with a spark), used for the window, tray, taskbar, installer and in-app screens
+- **Full-screen onboarding tour** — a scroll-through welcome with live, animated previews of quick chat, the Inspector, the command palette and settings (arrow keys / dots to navigate, `Esc` to skip; replay it from Aria Settings)
+- **Aria Settings window** (`Ctrl+,`) — the app's own settings, outside the Muse page: General, Window, Appearance, Notifications, Shortcuts, and Updates & About
+- **Aria button inside Muse** — a small Aria button in the bottom-right corner of the page (after onboarding) opens a menu with Aria Settings, the Inspector, the command palette, screenshot-to-chat and the shortcut list; every item shows its shortcut, so you learn the keys as you go (can be hidden in Aria Settings → Window)
+- **Forgot a shortcut?** — press `Ctrl+/` (or `?` outside a text box), or pick *Keyboard shortcuts* from the Aria button or the command palette, for a full cheat sheet
+- **New settings** — start hidden in the tray, default page zoom, download notifications, a shared accent colour, and **Reduce motion**
+- **Launch splash** — a branded animated splash while Muse loads, instead of a blank window
+- **Offline screen** — when the internet drops you get a proper "Can't reach Muse" screen that counts down, backs off, and reconnects automatically the moment you're back online
+- **Smoother everywhere** — the Inspector slides in and out, tabs have a sliding indicator, only *new* log rows animate in (and the log no longer yanks you to the bottom while you're reading), stats tick when they change; the command palette animates and now supports `↑`/`↓`; the floating button pops in, glows, and reacts to presses and file drops
+- **Fixes** — broken-page auto-recovery is now actually wired up; "Open Inspector" on the welcome screen no longer throws; leaving mini mode keeps your always-on-top preference; the floating button's icon now loads
+
 ## ✨ Features
 
 ### Desktop shell
@@ -44,11 +59,13 @@ built-in inspector that shows what your agent is doing in real time.
 | `Ctrl+Shift+Q` | Paste clipboard contents into the composer |
 | `Ctrl+Shift+P` | Always-on-top toggle |
 | `Ctrl+Shift+K` | Command palette (every action, searchable) |
+| `Ctrl+,` | Aria Settings window (while Aria is focused) |
+| `Ctrl+/` | Keyboard shortcut cheat sheet (while Aria is focused) |
 
 ### 🍎 Mac app parity
 Features the official Mac app has that Chrome doesn't, recreated for Windows:
 - **Quick chat** (`Alt+Space`) — a small floating chat card over whatever app is in front; `Esc` or the hotkey again closes it
-- **Floating button** — an always-on-top dinosaur button (tray menu toggle); click to reopen, **drop files onto it** to send their paths to the composer
+- **Floating button** — an always-on-top Aria button (tray menu or Aria Settings); click to reopen, **drop files onto it** to send their paths to the composer
 - **Menu-bar icon** — system tray with quick chat, floating button, keep-awake, update check, start-with-Windows
 - **Self-update check** — checks GitHub Releases on launch and from the tray, notifies when a newer version is out
 - **Keep screen awake** toggle for long agent tasks
@@ -61,9 +78,9 @@ A dev-tools-style panel the web UI doesn't have:
 - **Prompt snippets** — save go-to prompts, insert into the composer in one click
 - **Export chat to Markdown** and **inspector log to JSON** in one click
 - **Scratchpad** that persists locally, focus mode, accent themes, hotkey cheat sheet
-- **Wrapper Settings tab** — start-with-Windows, floating button, keep-awake, always-on-top, close-to-tray, notifications, auto update check; stored locally and fully separate from Muse's built-in account settings, so nothing conflicts
+- **Aria Settings** — a dedicated window (`Ctrl+,`, tray, palette, or the Inspector's Wrapper Settings tab) for start-with-Windows, start hidden, close-to-tray, keep-awake, always-on-top, floating button, default zoom, accent colour, reduce motion, notifications and update checks; stored locally and fully separate from Muse's built-in account settings, so nothing conflicts
 - **Broken-page recovery** — if muse.ai ever loads as raw code, the app detects it, clears cache and reloads automatically (manual: Ctrl+Shift+R or tray → Hard reload)
-- **Animated welcome screen** on first launch and every update, explaining the app and its hotkeys (replayable from Wrapper Settings)
+- **Onboarding tour** on first launch and every update (replayable from Aria Settings → Appearance)
 - **In-app update check** — version and update status in the Inspector header, with a download button when a newer release exists
 - **Turn-done notification** when a reply finishes while the window is hidden
 
@@ -100,14 +117,22 @@ target builds without it.
 
 ## 🧱 How it works
 
-The entire app is two files:
-
-- **`main.js`** — Electron main process: window, tray, global hotkeys,
-  screenshot capture, context menu, and a `webRequest` listener that streams
-  muse.ai/meta.ai request metadata (paths only, query strings stripped) to
-  the Inspector
-- **`preload.js`** — injects the Inspector overlay (shadow DOM) and observes
-  page status changes and turn timing
+- **`main.js`** — Electron main process: windows (main, quick chat, splash,
+  settings, floating button), tray, global hotkeys, screenshot capture,
+  context menu, offline/broken-page recovery, and a `webRequest` listener that
+  streams muse.ai/meta.ai request metadata (paths only, query strings
+  stripped) to the Inspector
+- **`preload.js`** — injects the Inspector, command palette, onboarding
+  tour, in-page Aria button and shortcut sheet into the page (each in its own shadow DOM) and observes page status
+  changes and turn timing
+- **`settings.html` / `settings.js` / `preload-settings.js`** — the Aria
+  Settings window, talking to the main process through a narrow
+  `contextBridge` API (settings are validated in the main process)
+- **`splash.html`**, **`offline.html` / `offline.js`** — the launch splash and
+  the offline screen, both local pages
+- **`preload-float.js`** — the floating button's click / file-drop handling
+- **`assets/logo.svg`** — source of the logo; `assets/icon.png` and
+  `build/icon.ico` are rendered from it
 
 The renderer is sandboxed with context isolation and no Node integration.
 Permissions (notifications, microphone for voice notes) are granted only to

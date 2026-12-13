@@ -20,12 +20,18 @@ let mini = false;
 let quickWin = null;
 let floatWin = null;
 let awakeId = null;
+let settingsWin = null;
 // Wrapper settings — separate from Muse's built-in settings, persisted locally.
 const settingsFile = () => path.join(app.getPath('userData'), 'wrapper-settings.json');
-let settings = { startWithWindows: false, floatingButton: false, keepAwake: false,
-  alwaysOnTop: false, closeToTray: true, notifyTurnDone: true, autoUpdateCheck: true };
+const DEFAULTS = { startWithWindows: false, floatingButton: false, keepAwake: false,
+  alwaysOnTop: false, closeToTray: true, notifyTurnDone: true, autoUpdateCheck: true,
+  startHidden: false, notifyDownloads: true, zoomLevel: 0, accent: '#b8f5d0', reduceMotion: false, showDock: true };
+let settings = { ...DEFAULTS };
 function loadSettings() {
-  try { settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) }; } catch {}
+  try {
+    const saved = JSON.parse(fs.readFileSync(settingsFile(), 'utf8'));
+    for (const [k, v] of Object.entries(saved)) if (validSetting(k, v)) settings[k] = v; // ignore tampered values
+  } catch {}
   return settings;
 }
 function saveSettings() { try { fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2)); } catch {} }
@@ -37,8 +43,51 @@ function applySetting(key, value) {
     if (value && awakeId == null) awakeId = powerSaveBlocker.start('prevent-display-sleep');
     if (!value && awakeId != null) { powerSaveBlocker.stop(awakeId); awakeId = null; }
   }
-  if (key === 'alwaysOnTop' && win) win.setAlwaysOnTop(value, 'floating');
+  const live = win && !win.isDestroyed();
+  if (key === 'alwaysOnTop' && live) win.setAlwaysOnTop(value, 'floating');
+  if (key === 'zoomLevel' && live) win.webContents.setZoomLevel(value);
+  broadcastSettings();
   return settings;
+}
+// Keep every surface in step: the page overlay, the settings window, the tray, the float button.
+function broadcastSettings() {
+  const payload = { ...settings, version: app.getVersion() };
+  for (const w of [win, quickWin, settingsWin, floatWin]) {
+    if (w && !w.isDestroyed()) w.webContents.send('aria:settings-changed', payload);
+  }
+  if (tray) buildTrayMenu();
+}
+const SETTING_TYPES = { zoomLevel: 'number', accent: 'string' };
+function validSetting(key, value) {
+  if (!(key in DEFAULTS)) return false;
+  const type = SETTING_TYPES[key] || 'boolean';
+  if (typeof value !== type) return false;
+  if (key === 'zoomLevel') return value >= -3 && value <= 3;
+  if (key === 'accent') return /^#[0-9a-f]{6}$/i.test(value);
+  return true;
+}
+
+// Our own settings window: a local page, not part of muse.ai.
+function openSettings(section) {
+  if (settingsWin && !settingsWin.isDestroyed()) {
+    if (settingsWin.isMinimized()) settingsWin.restore();
+    if (settingsWin.webContents.isLoading()) return; // ready-to-show will show it
+    settingsWin.show(); settingsWin.focus();
+    if (section) settingsWin.webContents.send('aria:settings-section', section);
+    return;
+  }
+  settingsWin = new BrowserWindow({
+    width: 820, height: 600, minWidth: 640, minHeight: 460,
+    title: 'Aria Settings', icon: ICON, frame: false, show: false,
+    backgroundColor: '#0f1115', autoHideMenuBar: true,
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true,
+      preload: path.join(__dirname, 'preload-settings.js') },
+  });
+  settingsWin.loadFile(path.join(__dirname, 'settings.html'), section ? { hash: section } : undefined);
+  settingsWin.once('ready-to-show', () => settingsWin.show());
+  settingsWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  settingsWin.webContents.on('will-navigate', (e) => e.preventDefault());
+  settingsWin.on('closed', () => { settingsWin = null; });
 }
 let prevBounds = null;
 
@@ -82,7 +131,7 @@ function toggleMini() {
     win.setBounds({ x: workArea.x + workArea.width - 440, y: workArea.y, width: 440, height: workArea.height });
     mini = true;
   } else {
-    win.setAlwaysOnTop(false);
+    win.setAlwaysOnTop(!!settings.alwaysOnTop, 'floating');
     if (prevBounds) win.setBounds(prevBounds);
     mini = false;
   }
@@ -146,10 +195,28 @@ function toggleFloatButton() {
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true,
       preload: path.join(__dirname, 'preload-float.js') },
   });
-  const iconUrl = 'file:///' + ICON.replace(/\\/g, '/');
-  floatWin.loadURL('data:text/html,' + encodeURIComponent(
-    `<body style="margin:0;-webkit-app-region:drag;cursor:pointer" title="Aria — click to open, drop files to share">` +
-    `<img src="${iconUrl}" draggable="false" style="width:56px;height:56px;border-radius:16px;box-shadow:0 6px 20px rgba(0,0,0,.45)"></body>`));
+  // Inline the icon: a data: page can't load file:// images.
+  const iconUrl = 'data:image/png;base64,' + fs.readFileSync(ICON).toString('base64');
+  const accent = settings.accent || '#b8f5d0';
+  floatWin.loadURL('data:text/html,' + encodeURIComponent(`<!doctype html><html><head><style>
+    html,body{margin:0;height:100%;background:transparent;overflow:hidden}
+    body{-webkit-app-region:drag;cursor:pointer;display:grid;place-items:center}
+    .f{position:relative;width:52px;height:52px;animation:pop .5s cubic-bezier(.34,1.56,.64,1) both}
+    .f img{width:52px;height:52px;display:block;filter:drop-shadow(0 5px 10px rgba(0,0,0,.45));transition:transform .25s cubic-bezier(.22,1,.36,1)}
+    .ring{position:absolute;inset:-3px;border-radius:18px;border:2px solid var(--a);opacity:0;pointer-events:none}
+    .idle .ring{animation:glow 3.6s ease-in-out infinite}
+    .over .ring{opacity:1;animation:none;transform:scale(1.04);transition:opacity .15s ease,transform .2s ease}
+    .over img{transform:scale(1.06)}
+    .press img{transform:scale(.92);transition-duration:.08s}
+    .dropped .ring{animation:ping .6s cubic-bezier(.22,1,.36,1)}
+    @keyframes pop{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:none}}
+    @keyframes glow{0%,100%{opacity:0;transform:scale(.96)}50%{opacity:.45;transform:scale(1.02)}}
+    @keyframes ping{from{opacity:1;transform:scale(1)}to{opacity:0;transform:scale(1.25)}}
+    .rm *{animation:none!important;transition:none!important}
+    @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+  </style></head><body title="Aria — click to open, drop files to share" style="--a:${accent}">
+  <div class="f idle${settings.reduceMotion ? ' rm' : ''}" id="f"><img src="${iconUrl}" draggable="false"><div class="ring"></div></div>
+  </body></html>`));
   floatWin.setAlwaysOnTop(true, 'screen-saver');
 }
 
@@ -210,9 +277,50 @@ function scheduleRetry() {
     if (win && !win.isDestroyed()) win.webContents.reloadIgnoringCache();
   }, delay);
 }
+// Our own offline screen instead of a blank or Chromium error page. It counts
+// down (backing off 5s → 60s) and navigates back to Muse by itself.
+function showOffline() {
+  if (!win || win.isDestroyed()) return;
+  const delay = Math.min(5 * Math.pow(2, retryCount), 60);
+  retryCount++;
+  win.loadFile(path.join(__dirname, 'offline.html'),
+    { query: { delay: String(delay), accent: settings.accent || '' } }).catch(() => {});
+}
+
+// Branded launch splash while Muse loads; the main window appears when ready.
+let splashWin = null;
+let revealed = false;
+let pendingMaximize = false;
+function showSplash() {
+  splashWin = new BrowserWindow({
+    width: 300, height: 290, frame: false, transparent: true, resizable: false, movable: true,
+    skipTaskbar: true, show: false, center: true, icon: ICON, title: 'Aria',
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  splashWin.loadFile(path.join(__dirname, 'splash.html'));
+  splashWin.once('ready-to-show', () => { if (splashWin && !revealed) splashWin.show(); });
+  splashWin.on('closed', () => { splashWin = null; });
+}
+let revealTimer = null;
+function revealMain() {
+  clearTimeout(revealTimer);
+  if (revealed || !win || win.isDestroyed()) return;
+  revealed = true;
+  if (!settings.startHidden) {
+    if (pendingMaximize) win.maximize();
+    win.show();
+  }
+  const sp = splashWin;
+  if (sp && !sp.isDestroyed()) {
+    sp.webContents.executeJavaScript("document.body.classList.add('out')").catch(() => {});
+    setTimeout(() => { if (!sp.isDestroyed()) sp.destroy(); }, 260);
+  }
+}
+
 function watchForBrokenPage() {
   const wc = win.webContents;
   wc.on('did-finish-load', async () => {
+    if (!wc.getURL().startsWith('https://')) return; // our offline page
     retryCount = 0;
     try {
       const broken = await wc.executeJavaScript(
@@ -227,7 +335,7 @@ function watchForBrokenPage() {
   });
   wc.on('did-fail-load', (_e, code, _desc, _url, isMainFrame) => {
     if (!isMainFrame || code === -3) return; // -3 = aborted (normal navigation)
-    scheduleRetry();
+    showOffline();
   });
   wc.on('render-process-gone', () => scheduleRetry());
   wc.on('unresponsive', () => scheduleRetry());
@@ -244,6 +352,7 @@ function createWindow() {
     icon: ICON,
     autoHideMenuBar: true,
     backgroundColor: '#111111',
+    show: false, // revealMain() shows it once the page is ready
     webPreferences: {
       partition: 'persist:aria',
       contextIsolation: true,
@@ -253,9 +362,14 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
     },
   });
-  if (s.maximized) win.maximize();
+  revealed = false;
+  pendingMaximize = !!s.maximized;
   win.webContents.setUserAgent(UA);
-  win.loadURL(HOME_URL);
+  win.loadURL(HOME_URL).catch(() => {}); // failures are handled by did-fail-load
+  win.webContents.once('did-finish-load', revealMain);
+  revealTimer = setTimeout(revealMain, 12000); // never leave the user staring at the splash
+  watchForBrokenPage(); // auto-recovery from v1.3.3/1.3.4 was defined but never wired up
+  win.webContents.on('did-finish-load', () => win.webContents.setZoomLevel(settings.zoomLevel || 0));
 
   // External links open in the default browser; sign-in stays inside.
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -294,7 +408,8 @@ function createWindow() {
     items.push({ type: 'separator' },
       { label: 'Screenshot to chat (Ctrl+Shift+S)', click: screenshotToChat },
       { label: mini ? 'Exit mini mode (Ctrl+Shift+M)' : 'Mini mode (Ctrl+Shift+M)', click: toggleMini },
-      { label: 'Reload', click: () => win.webContents.reload() });
+      { label: 'Reload', click: () => win.webContents.reload() },
+      { label: 'Aria Settings… (Ctrl+,)', click: () => openSettings() });
     Menu.buildFromTemplate(items).popup();
   });
 
@@ -304,7 +419,8 @@ function createWindow() {
     const mod = input.control || input.meta;
     if (mod && (input.key === '=' || input.key === '+')) { win.webContents.setZoomLevel(win.webContents.getZoomLevel() + 0.5); e.preventDefault(); }
     else if (mod && input.key === '-') { win.webContents.setZoomLevel(win.webContents.getZoomLevel() - 0.5); e.preventDefault(); }
-    else if (mod && input.key === '0') { win.webContents.setZoomLevel(0); e.preventDefault(); }
+    else if (mod && input.key === '0') { win.webContents.setZoomLevel(settings.zoomLevel || 0); e.preventDefault(); }
+    else if (mod && input.key === ',') { openSettings(); e.preventDefault(); }
     else if (mod && input.key.toLowerCase() === 'f') {
       win.webContents.executeJavaScript(`window.find(prompt('Find in page:') || '')`).catch(() => {});
       e.preventDefault();
@@ -337,8 +453,13 @@ function createTray() {
   const img = nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 });
   tray = new Tray(img);
   tray.setToolTip('Aria — Ctrl+Shift+A');
+  buildTrayMenu();
+  tray.on('click', toggleWindow);
+}
+function buildTrayMenu() {
   const menu = Menu.buildFromTemplate([
     { label: 'Open Aria (Ctrl+Shift+A)', click: showWin },
+    { label: 'Aria Settings… (Ctrl+,)', click: () => openSettings() },
     { label: 'Quick chat (Alt+Space)', click: toggleQuickChat },
     { label: 'Floating button', type: 'checkbox', checked: settings.floatingButton, click: (i) => applySetting('floatingButton', i.checked) },
     { label: 'Keep screen awake', type: 'checkbox', checked: settings.keepAwake, click: (i) => applySetting('keepAwake', i.checked) },
@@ -360,7 +481,6 @@ function createTray() {
     { label: 'Quit Aria', click: () => { quitting = true; app.quit(); } },
   ]);
   tray.setContextMenu(menu);
-  tray.on('click', toggleWindow);
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -397,7 +517,7 @@ if (!app.requestSingleInstanceLock()) {
     // Download finished -> notification + reveal.
     ses.on('will-download', (_e, item) => {
       item.once('done', (_e2, state2) => {
-        if (state2 === 'completed') {
+        if (state2 === 'completed' && settings.notifyDownloads) {
           new Notification({ title: 'Aria', body: `Downloaded ${item.getFilename()}`, icon: ICON }).show();
         }
       });
@@ -405,8 +525,27 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.on('aria:screenshot', screenshotToChat);
     ipcMain.handle('aria:check-updates', () => checkForUpdates(false));
     ipcMain.handle('aria:get-settings', () => ({ ...settings, version: app.getVersion() }));
-    ipcMain.handle('aria:set-setting', (_e, key, value) => applySetting(key, value));
-    ipcMain.on('aria:open-url', (_e, url) => { if (/^https:\/\/github\.com\//.test(url)) shell.openExternal(url); });
+    // Only our own windows may change settings.
+    const ours = (e) => [win, quickWin, settingsWin].some((w) => w && !w.isDestroyed() && e.sender === w.webContents);
+    ipcMain.handle('aria:set-setting', (e, key, value) => (ours(e) && validSetting(key, value)) ? applySetting(key, value) : settings);
+    ipcMain.on('aria:open-settings', (e, section) => ours(e) && openSettings(typeof section === 'string' ? section : undefined));
+    // Actions from the settings window only.
+    ipcMain.handle('aria:settings-action', async (e, action) => {
+      if (!settingsWin || e.sender !== settingsWin.webContents) return null;
+      switch (action) {
+        case 'minimize': settingsWin.minimize(); break;
+        case 'close': settingsWin.close(); break;
+        case 'open-data-folder': shell.openPath(app.getPath('userData')); break;
+        case 'show-aria': showWin(); break;
+        case 'inspector': if (win && !win.isDestroyed()) { showWin(); win.webContents.send('aria:toggle-inspector'); } break;
+        case 'welcome': if (win && !win.isDestroyed()) { showWin(); win.webContents.send('aria:welcome'); } break;
+        case 'reset':
+          for (const [k, v] of Object.entries(DEFAULTS)) applySetting(k, v);
+          break;
+      }
+      return { ...settings, version: app.getVersion() };
+    });
+    ipcMain.on('aria:open-url', (_e, url) => { if (typeof url === 'string' && /^https:\/\/github\.com\//.test(url)) shell.openExternal(url); });
     ipcMain.on('aria:float-click', showWin);
     ipcMain.on('aria:float-drop', (_e, paths) => {
       showWin();
@@ -444,6 +583,7 @@ ipcMain.on('aria:turn-done', (_e, secs) => {
       if (!canceled && filePath) fs.writeFileSync(filePath, md);
     });
     loadSettings();
+    if (!settings.startHidden) showSplash();
     createWindow();
     createTray();
     if (settings.floatingButton) toggleFloatButton();

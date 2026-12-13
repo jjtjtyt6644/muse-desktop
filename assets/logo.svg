@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Aria Desktop mark: a geometric "A" whose crossbar is a spark. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1d232d"/>
+      <stop offset="1" stop-color="#0a0c10"/>
+    </linearGradient>
+    <linearGradient id="stroke" x1="0.15" y1="1" x2="0.85" y2="0">
+      <stop offset="0" stop-color="#b8f5d0"/>
+      <stop offset="0.55" stop-color="#8ecbff"/>
+      <stop offset="1" stop-color="#f7a8c4"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.42" r="0.55">
+      <stop offset="0" stop-color="#8ecbff" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#8ecbff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="40" y="40" width="944" height="944" rx="224" fill="url(#tile)"/>
+  <rect x="40" y="40" width="944" height="944" rx="224" fill="url(#glow)"/>
+  <rect x="43" y="43" width="938" height="938" rx="221" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="6"/>
+  <path d="M292 790 L512 236 L732 790" fill="none" stroke="url(#stroke)" stroke-width="124" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M512 496 C521 566 541 586 611 596 C541 606 521 626 512 696 C503 626 483 606 413 596 C483 586 503 566 512 496 Z" fill="#ffffff"/>
+</svg>
