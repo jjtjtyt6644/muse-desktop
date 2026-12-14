@@ -6,6 +6,9 @@ const { app, BrowserWindow, Tray, Menu, globalShortcut, shell, nativeImage,
         session, desktopCapturer, clipboard, screen, Notification, ipcMain, dialog, powerSaveBlocker } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const installer = require('./installer');
+// Setup, uninstall and update-apply runs are the same build in a different mode.
+const FLOW = installer.detectFlow();
 
 const HOME_URL = 'https://muse.ai';
 const ICON = path.join(__dirname, 'assets', 'icon.png');
@@ -31,7 +34,7 @@ const DEFAULTS = { startWithWindows: false, floatingButton: false, keepAwake: fa
   alwaysOnTop: false, closeToTray: true, notifyTurnDone: true, autoUpdateCheck: true,
   startHidden: false, notifyDownloads: true, zoomLevel: 0, accent: '#b8f5d0', reduceMotion: false, showDock: true,
   globalHotkeys: true, spellcheck: true, hardwareAcceleration: true, miniWidth: 440,
-  floatSize: 'medium', inspectorWidth: 400, hideTelemetry: true, confirmQuit: false };
+  floatSize: 'medium', inspectorWidth: 400, hideTelemetry: true, confirmQuit: false, skippedVersion: '' };
 let settings = { ...DEFAULTS };
 function loadSettings() {
   try {
@@ -70,13 +73,14 @@ function broadcastSettings() {
   }
   if (tray) buildTrayMenu();
 }
-const SETTING_TYPES = { zoomLevel: 'number', accent: 'string', miniWidth: 'number', floatSize: 'string', inspectorWidth: 'number' };
+const SETTING_TYPES = { zoomLevel: 'number', accent: 'string', miniWidth: 'number', floatSize: 'string', inspectorWidth: 'number', skippedVersion: 'string' };
 function validSetting(key, value) {
   if (!(key in DEFAULTS)) return false;
   const type = SETTING_TYPES[key] || 'boolean';
   if (typeof value !== type) return false;
   if (key === 'zoomLevel') return value >= -3 && value <= 3;
   if (key === 'accent') return /^#[0-9a-f]{6}$/i.test(value);
+  if (key === 'skippedVersion') return /^[0-9.]{0,20}$/.test(value);
   if (key === 'miniWidth') return value >= 340 && value <= 720;
   if (key === 'inspectorWidth') return value >= 340 && value <= 560;
   if (key === 'floatSize') return ['small', 'medium', 'large'].includes(value);
@@ -288,7 +292,8 @@ function fetchLatestRelease() {
           const rel = JSON.parse(data);
           const latest = String(rel.tag_name || '').replace(/^v/, '');
           const current = app.getVersion();
-          resolve({ latest, current, url: rel.html_url,
+          const assets = (rel.assets || []).map((a) => ({ name: a.name, size: a.size, digest: a.digest, url: a.browser_download_url }));
+          resolve({ latest, current, url: rel.html_url, assets, notes: String(rel.body || '').slice(0, 12000),
             newer: !!latest && latest.localeCompare(current, undefined, { numeric: true }) > 0 });
         } catch { resolve({ error: 'bad response', current: app.getVersion() }); }
       });
@@ -298,18 +303,29 @@ function fetchLatestRelease() {
   });
 }
 
+const updaterContext = () => ({
+  setSetting: (k, v) => { if (validSetting(k, v)) applySetting(k, v); },
+  beforeQuit: () => { quitting = true; globalShortcut.unregisterAll(); if (tray) tray.destroy(); },
+});
+// Newer release: show the update screen. Automatic checks respect "Skip this version".
 async function checkForUpdates(manual) {
   const r = await fetchLatestRelease();
-  if (r.newer) {
-    const n = new Notification({ title: 'Aria update available',
-      body: `v${r.latest} is out (you have v${r.current}). Click to download.`, icon: ICON });
-    n.on('click', () => shell.openExternal(r.url));
-    n.show();
+  if (r.newer && (manual || r.latest !== settings.skippedVersion)) {
+    installer.showUpdate({ ...r, background: !manual }, updaterContext());
   } else if (manual) {
     new Notification({ title: 'Aria',
       body: r.error ? 'Update check failed.' : `You're on the latest version (v${r.current}).`, icon: ICON }).show();
   }
   return r;
+}
+
+// Give Windows our name and logo for notifications (instead of "Electron" or a raw id).
+function registerIdentity() {
+  try {
+    const png = path.join(app.getPath('userData'), 'aria-icon.png');
+    fs.writeFileSync(png, fs.readFileSync(ICON));
+    installer.registerAppIdentity(png);
+  } catch {}
 }
 
 let lastRecovery = 0;
@@ -563,7 +579,18 @@ function registerShortcuts() {
   });
 }
 
-if (!app.requestSingleInstanceLock()) {
+if (FLOW) {
+  const realUserData = app.getPath('userData');
+  app.setPath('userData', path.join(app.getPath('temp'), `aria-${FLOW}-${process.pid}`));
+  installer.runFlow(FLOW, {
+    realUserData,
+    writeUserSetting: (k, v) => {
+      const f = path.join(realUserData, 'wrapper-settings.json');
+      let cur = {}; try { cur = JSON.parse(fs.readFileSync(f, 'utf8')); } catch {}
+      cur[k] = v; fs.mkdirSync(realUserData, { recursive: true }); fs.writeFileSync(f, JSON.stringify(cur, null, 2));
+    },
+  });
+} else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', showWin);
@@ -605,8 +632,9 @@ if (!app.requestSingleInstanceLock()) {
       });
     });
     ipcMain.on('aria:screenshot', screenshotToChat);
-    ipcMain.handle('aria:check-updates', () => checkForUpdates(false));
-    ipcMain.handle('aria:get-settings', () => ({ ...settings, version: app.getVersion() }));
+    ipcMain.handle('aria:check-updates', () => fetchLatestRelease());
+    ipcMain.on('aria:open-updater', (e) => { if ([win, settingsWin].some((w) => w && !w.isDestroyed() && e.sender === w.webContents)) checkForUpdates(true); });
+    ipcMain.handle('aria:get-settings', () => ({ ...settings, version: app.getVersion(), installKind: installer.installKind() }));
     // Only our own windows may change settings.
     const ours = (e) => [win, quickWin, settingsWin].some((w) => w && !w.isDestroyed() && e.sender === w.webContents);
     ipcMain.handle('aria:set-setting', (e, key, value) => (ours(e) && validSetting(key, value)) ? { ...applySetting(key, value), version: app.getVersion() } : { ...settings, version: app.getVersion() });
@@ -624,6 +652,8 @@ if (!app.requestSingleInstanceLock()) {
         case 'relaunch': quitting = true; app.relaunch(); app.exit(0); break;
         case 'inspector': if (win && !win.isDestroyed()) { showWin(); win.webContents.send('aria:toggle-inspector'); } break;
         case 'welcome': if (win && !win.isDestroyed()) { showWin(); win.webContents.send('aria:welcome'); } break;
+        case 'open-updater': checkForUpdates(true); break;
+        case 'uninstall': installer.launchUninstall(updaterContext()); break;
         case 'reset':
           for (const [k, v] of Object.entries(DEFAULTS)) applySetting(k, v);
           break;
@@ -685,6 +715,7 @@ ipcMain.on('aria:turn-done', (_e, secs) => {
       if (!canceled && filePath) fs.writeFileSync(filePath, md);
     });
     ses.setSpellCheckerEnabled(!!settings.spellcheck);
+    registerIdentity();
     if (!settings.startHidden) showSplash();
     createWindow();
     createTray();

@@ -374,8 +374,8 @@ async function checkUpdates(manual) {
   if (btn) btn.classList.remove('busy');
   if (r.current) ver.textContent = 'Aria Desktop v' + r.current;
   if (r.newer) {
-    showUpdBar(`<span style="color:var(--accent);font-weight:600">v${esc(r.latest)} is available</span><button class="btn primary" id="upd-dl">Download</button>`);
-    root.getElementById('upd-dl').addEventListener('click', () => ipcRenderer.send('aria:open-url', r.url));
+    showUpdBar(`<span style="color:var(--accent);font-weight:600">v${esc(r.latest)} is available</span><button class="btn primary" id="upd-dl">Update</button>`);
+    root.getElementById('upd-dl').addEventListener('click', () => ipcRenderer.send('aria:open-updater'));
   } else if (manual) {
     showUpdBar(r.error
       ? '<span class="bad">Couldn\'t check for updates. Are you offline?</span>'

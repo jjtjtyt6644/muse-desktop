@@ -94,6 +94,7 @@
   ::-webkit-scrollbar { width: 10px; } ::-webkit-scrollbar-track { background: transparent; }
   ::-webkit-scrollbar-thumb { background: #2a3038; border-radius: 99px; border: 3px solid transparent; background-clip: padding-box; }
   ::-webkit-scrollbar-thumb:hover { background-color: #3a414b; }
+  [hidden] { display: none !important; }
   .pick { background: #0f1216; color: var(--text); border: 1px solid var(--line); border-radius: 9px; padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer; outline: none; }
   .pick:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
   .seg { display: flex; align-items: center; background: #0f1216; border: 1px solid var(--line); border-radius: 10px; padding: 3px; }
@@ -245,6 +246,7 @@
         <div class="group">
           <div class="item"><div class="txt"><b>App data</b><span class="d">Settings, window position and sign-in data</span></div>
             <div class="row-btns"><button class="btn" data-act="open-data-folder">Open folder</button><button class="btn" data-act="clear-cache">Clear cache</button><button class="btn" data-act="relaunch">Restart Aria</button><button class="btn danger" id="reset">Reset settings</button></div></div>
+          <div class="item" id="uninstall-row" hidden><div class="txt"><b>Uninstall Aria</b><span class="d">Remove Aria from this PC, with an option to keep or erase your data</span></div><button class="btn danger" data-act="uninstall">Uninstall…</button></div>
         </div>
       </section>
     </div>

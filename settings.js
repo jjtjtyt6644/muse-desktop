@@ -43,6 +43,7 @@ function apply(s) {
   $('#about-ver').textContent = 'Version ' + s.version;
   $$('input[data-key]').forEach((cb) => { cb.checked = !!s[cb.dataset.key]; });
   $$('select[data-sel]').forEach((el) => { if (s[el.dataset.sel] != null) el.value = String(s[el.dataset.sel]); });
+  const un = $('#uninstall-row'); if (un) un.hidden = s.installKind !== 'installed';
   const out = $('#zoom');
   const pct = zoomPct(s.zoomLevel || 0);
   if (out.textContent !== pct) {
@@ -122,8 +123,8 @@ function build() {
     if (!r) r = { error: true };
     if (r.newer) {
       const v = String(r.latest).replace(/[^0-9a-z.-]/gi, '');
-      msg.innerHTML = `<span class="new">v${v} is available.</span> <a href="#" id="dl" style="color:var(--accent)">Download</a>`;
-      $('#dl').addEventListener('click', (ev) => { ev.preventDefault(); api.openRelease(r.url); });
+      msg.innerHTML = `<span class="new">v${v} is available.</span>`;
+      api.action('open-updater');
     } else {
       msg.innerHTML = r.error ? '<span class="bad">Couldn\'t reach GitHub. Are you offline?</span>'
         : `<span class="ok">You're on the latest version.</span>`;

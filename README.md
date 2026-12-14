@@ -26,7 +26,14 @@ built-in inspector that shows what your agent is doing in real time.
 
 ---
 
-## 🆕 What's new in 1.5.0
+## 🆕 What's new in 1.6.0
+
+- **New installer** — `Aria-Desktop-<version>-Setup.exe` opens an animated setup window: pick a folder, choose Start menu / desktop shortcuts and start-with-Windows, watch it install, then launch. No admin rights needed
+- **One-click updates** — when a new version is out, Aria shows what's new with a single **Update** button. Aria closes, a small updater window downloads the new version, checks it against GitHub's published SHA-256 checksum, installs it and reopens Aria. Works for both installed and portable copies
+- **Animated uninstaller** — from Windows Settings → Apps or Aria Settings → Updates & About. Choose whether to keep your settings and sign-in, watch each step, and the last files clean themselves up when you close it
+- **Aria everywhere in Windows** — the app's own icon and name are now built into `Aria.exe`, so the taskbar, Alt+Tab, Task Manager and notifications all show Aria with its logo instead of Electron
+
+## What's new in 1.5.0
 
 - **Redesigned Inspector** — new header with update, settings and **close** buttons (or press `Esc`); stat cards including a failed-request count; a labelled latency chart with an average line; pill tabs with live counts; tidy request rows you can **click to expand** (full URL, status, timing); an *Errors only* filter; a proper event timeline; grouped shortcut list; switch-style quick settings; and helpful empty states
 - **Floating button that actually works** — click to open Aria, drag to move it anywhere (it remembers where you put it), right-click for a menu, drop files on it to share them. Three sizes
@@ -98,13 +105,13 @@ A dev-tools-style panel the web UI doesn't have:
 
 ## ⬇️ Download
 
-Grab the latest portable build from the
-[Releases](../../releases) page, or build it yourself (below).
+Grab the latest build from the [Releases](../../releases) page, or build it yourself (below).
 
-1. Run `Aria-Desktop-<version>-portable.exe` — no installation needed
+1. Run **`Aria-Desktop-<version>-Setup.exe`** to install Aria (Start menu entry, optional desktop shortcut, listed in Windows Settings → Apps), or run **`Aria-Desktop-<version>-portable.exe`** to use it without installing
 2. Windows SmartScreen will warn because the binary is unsigned:
    **More info → Run anyway**
 3. Sign in with your Muse account once; the session persists
+4. Future versions install themselves: click **Update** when Aria tells you one is out
 
 **Requirements:** Windows 10/11 (64-bit) and a Muse account.
 
@@ -138,6 +145,12 @@ target builds without it.
 - **`splash.html`**, **`offline.html` / `offline.js`** — the launch splash and
   the offline screen, both local pages
 - **`preload-float.js`** — the floating button's click, drag, right-click menu and file-drop handling
+- **`installer.js`**, **`flow.html` / `flow.js` / `preload-flow.js`** — Aria's own installer, updater
+  and uninstaller. The Setup file is the portable build renamed: when its name contains "Setup"
+  (or it's started with `--setup`, `--uninstall`, `--download-update` or `--apply-update`), Aria
+  runs one of these flows in a single animated window instead of the app. Updates are downloaded
+  only from this repo's GitHub releases and must match the SHA-256 digest GitHub publishes
+- **`scripts/make-setup.js`** — copies the portable build to `…-Setup.exe` after `npm run dist`
 - **`assets/logo.svg`** — source of the logo; `assets/icon.png` and
   `build/icon.ico` are rendered from it
 

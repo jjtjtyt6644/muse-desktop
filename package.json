@@ -7,6 +7,10 @@
       "preload.js",
       "preload-float.js",
       "preload-settings.js",
+      "preload-flow.js",
+      "installer.js",
+      "flow.html",
+      "flow.js",
       "settings.html",
       "settings.js",
       "splash.html",
@@ -29,10 +33,9 @@
     "win": {
       "artifactName": "Aria-Desktop-${version}-${arch}.${ext}",
       "icon": "build/icon.ico",
-      "signAndEditExecutable": false,
+      "signAndEditExecutable": true,
       "target": [
-        "portable",
-        "nsis"
+        "portable"
       ]
     }
   },
@@ -45,10 +48,10 @@
   "main": "main.js",
   "name": "aria-desktop",
   "scripts": {
-    "dist": "electron-builder --win portable nsis --x64",
+    "dist": "electron-builder --win portable --x64 && node scripts/make-setup.js",
     "start": "electron ."
   },
-  "version": "1.5.0",
+  "version": "1.6.0",
   "homepage": "https://github.com/jjtjtyt6644/muse-desktop",
   "repository": {
     "type": "git",
