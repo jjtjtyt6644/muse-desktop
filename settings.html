@@ -91,6 +91,11 @@
   .swatch.on svg { opacity: 1; transform: none; }
 
   /* Zoom stepper */
+  ::-webkit-scrollbar { width: 10px; } ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #2a3038; border-radius: 99px; border: 3px solid transparent; background-clip: padding-box; }
+  ::-webkit-scrollbar-thumb:hover { background-color: #3a414b; }
+  .pick { background: #0f1216; color: var(--text); border: 1px solid var(--line); border-radius: 9px; padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer; outline: none; }
+  .pick:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
   .seg { display: flex; align-items: center; background: #0f1216; border: 1px solid var(--line); border-radius: 10px; padding: 3px; }
   .seg button { width: 30px; height: 26px; border: 0; border-radius: 7px; background: transparent; cursor: pointer; color: var(--dim); font-size: 16px;
     transition: background .15s, color .15s, transform .15s var(--ease); }
@@ -173,6 +178,10 @@
           <div class="item"><div class="txt"><b>Start hidden in the tray</b><span class="d">Open quietly; summon with Ctrl+Shift+A</span></div><label class="sw"><input type="checkbox" data-key="startHidden"><span class="tr"></span><span class="kn"></span></label></div>
           <div class="item"><div class="txt"><b>Close to tray</b><span class="d">The close button hides Aria instead of quitting</span></div><label class="sw"><input type="checkbox" data-key="closeToTray"><span class="tr"></span><span class="kn"></span></label></div>
           <div class="item"><div class="txt"><b>Keep screen awake</b><span class="d">Stop the display sleeping during long tasks</span></div><label class="sw"><input type="checkbox" data-key="keepAwake"><span class="tr"></span><span class="kn"></span></label></div>
+          <div class="item"><div class="txt"><b>Global shortcuts</b><span class="d">Ctrl+Shift+A and friends work from any app. Turn off if they clash</span></div><label class="sw"><input type="checkbox" data-key="globalHotkeys"><span class="tr"></span><span class="kn"></span></label></div>
+          <div class="item"><div class="txt"><b>Ask before quitting</b><span class="d">Confirm when you choose Quit from the tray</span></div><label class="sw"><input type="checkbox" data-key="confirmQuit"><span class="tr"></span><span class="kn"></span></label></div>
+          <div class="item"><div class="txt"><b>Spell check</b><span class="d">Underline misspelled words in the chat box</span></div><label class="sw"><input type="checkbox" data-key="spellcheck"><span class="tr"></span><span class="kn"></span></label></div>
+          <div class="item"><div class="txt"><b>Hardware acceleration</b><span class="d">Use the GPU for smoother scrolling. Takes effect after a restart</span></div><label class="sw"><input type="checkbox" data-key="hardwareAcceleration"><span class="tr"></span><span class="kn"></span></label></div>
         </div>
       </section>
 
@@ -183,6 +192,11 @@
           <div class="item"><div class="txt"><b>Always on top</b><span class="d">Keep the Aria window above other apps</span></div><label class="sw"><input type="checkbox" data-key="alwaysOnTop"><span class="tr"></span><span class="kn"></span></label></div>
           <div class="item"><div class="txt"><b>Aria button in Muse</b><span class="d">A small button in the page corner with settings, tools and the shortcut list</span></div><label class="sw"><input type="checkbox" data-key="showDock"><span class="tr"></span><span class="kn"></span></label></div>
           <div class="item"><div class="txt"><b>Floating button</b><span class="d">A small always-on-top Aria button; click to open, drop files to share</span></div><label class="sw"><input type="checkbox" data-key="floatingButton"><span class="tr"></span><span class="kn"></span></label></div>
+          <div class="item"><div class="txt"><b>Floating button size</b><span class="d">How big the desktop button is</span></div><select class="pick" data-sel="floatSize"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select></div>
+          <div class="item"><div class="txt"><b>Mini panel width</b><span class="d">Width of the Ctrl+Shift+M side panel</span></div><select class="pick" data-sel="miniWidth"><option value="380">Narrow · 380px</option><option value="440">Default · 440px</option><option value="520">Wide · 520px</option><option value="620">Extra wide · 620px</option></select></div>
+          <div class="item"><div class="txt"><b>Inspector width</b><span class="d">Width of the Ctrl+Shift+T drawer</span></div><select class="pick" data-sel="inspectorWidth"><option value="360">Narrow · 360px</option><option value="400">Default · 400px</option><option value="460">Wide · 460px</option><option value="520">Extra wide · 520px</option></select></div>
+          <div class="item"><div class="txt"><b>Hide telemetry in Inspector</b><span class="d">Start the Activity log with analytics calls filtered out</span></div><label class="sw"><input type="checkbox" data-key="hideTelemetry"><span class="tr"></span><span class="kn"></span></label></div>
+          <div class="item"><div class="txt"><b>Floating button position</b><span class="d">Put it back in the bottom-right corner</span></div><button class="btn" data-act="float-reset">Reset</button></div>
           <div class="item"><div class="txt"><b>Default zoom</b><span class="d">Page zoom on launch. Ctrl+0 returns here</span></div>
             <div class="seg"><button id="zoom-out" title="Smaller">−</button><output id="zoom">100%</output><button id="zoom-in" title="Larger">+</button></div></div>
         </div>
@@ -230,7 +244,7 @@
         </div>
         <div class="group">
           <div class="item"><div class="txt"><b>App data</b><span class="d">Settings, window position and sign-in data</span></div>
-            <div class="row-btns"><button class="btn" data-act="open-data-folder">Open folder</button><button class="btn danger" id="reset">Reset settings</button></div></div>
+            <div class="row-btns"><button class="btn" data-act="open-data-folder">Open folder</button><button class="btn" data-act="clear-cache">Clear cache</button><button class="btn" data-act="relaunch">Restart Aria</button><button class="btn danger" id="reset">Reset settings</button></div></div>
         </div>
       </section>
     </div>

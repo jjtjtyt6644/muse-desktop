@@ -26,7 +26,14 @@ built-in inspector that shows what your agent is doing in real time.
 
 ---
 
-## 🆕 What's new in 1.4.0
+## 🆕 What's new in 1.5.0
+
+- **Redesigned Inspector** — new header with update, settings and **close** buttons (or press `Esc`); stat cards including a failed-request count; a labelled latency chart with an average line; pill tabs with live counts; tidy request rows you can **click to expand** (full URL, status, timing); an *Errors only* filter; a proper event timeline; grouped shortcut list; switch-style quick settings; and helpful empty states
+- **Floating button that actually works** — click to open Aria, drag to move it anywhere (it remembers where you put it), right-click for a menu, drop files on it to share them. Three sizes
+- **Crisp taskbar logo** — Windows now gets a multi-size icon and a proper app ID, so the Aria logo shows sharply in the taskbar, Alt+Tab and the tray
+- **More settings** — turn global shortcuts off if they clash with other apps, ask before quitting, spell check, hardware acceleration, floating button size, mini panel width, Inspector width, hide telemetry by default, reset the floating button's position, clear cache, and restart Aria
+
+## What's new in 1.4.0
 
 - **New look** — a new Aria mark (a gradient "A" with a spark), used for the window, tray, taskbar, installer and in-app screens
 - **Full-screen onboarding tour** — a scroll-through welcome with live, animated previews of quick chat, the Inspector, the command palette and settings (arrow keys / dots to navigate, `Esc` to skip; replay it from Aria Settings)
@@ -65,20 +72,20 @@ built-in inspector that shows what your agent is doing in real time.
 ### 🍎 Mac app parity
 Features the official Mac app has that Chrome doesn't, recreated for Windows:
 - **Quick chat** (`Alt+Space`) — a small floating chat card over whatever app is in front; `Esc` or the hotkey again closes it
-- **Floating button** — an always-on-top Aria button (tray menu or Aria Settings); click to reopen, **drop files onto it** to send their paths to the composer
+- **Floating button** — an always-on-top Aria button (tray menu or Aria Settings); click to reopen, drag to move (position is remembered), right-click for a menu, **drop files onto it** to send their paths to the composer
 - **Menu-bar icon** — system tray with quick chat, floating button, keep-awake, update check, start-with-Windows
 - **Self-update check** — checks GitHub Releases on launch and from the tray, notifies when a newer version is out
 - **Keep screen awake** toggle for long agent tasks
 
 ### 🔍 Inspector drawer
 A dev-tools-style panel the web UI doesn't have:
-- **Activity log** — every network call the app makes (method, host, path, status, timing), streamed live, with telemetry filtering, repeat collapsing, search, and pause
+- **Activity log** — every network call the app makes (method, host, path, status, timing), streamed live, with telemetry filtering, an errors-only filter, repeat collapsing, search, pause, and click-to-expand details
 - **Status timeline** — thinking / searching / tool-activity events with timestamps, plus per-turn duration
 - **Stats** — turns sent, estimated tokens, live stream speed (tokens/sec), latency sparkline, session time
 - **Prompt snippets** — save go-to prompts, insert into the composer in one click
 - **Export chat to Markdown** and **inspector log to JSON** in one click
 - **Scratchpad** that persists locally, focus mode, accent themes, hotkey cheat sheet
-- **Aria Settings** — a dedicated window (`Ctrl+,`, tray, palette, or the Inspector's Wrapper Settings tab) for start-with-Windows, start hidden, close-to-tray, keep-awake, always-on-top, floating button, default zoom, accent colour, reduce motion, notifications and update checks; stored locally and fully separate from Muse's built-in account settings, so nothing conflicts
+- **Aria Settings** — a dedicated window (`Ctrl+,`, tray, palette, the Inspector's gear button) for start-with-Windows, start hidden, close-to-tray, keep-awake, always-on-top, global shortcuts, confirm-on-quit, spell check, hardware acceleration, floating button and its size, mini panel and Inspector width, default zoom, accent colour, reduce motion, notifications and update checks; stored locally and fully separate from Muse's built-in account settings, so nothing conflicts
 - **Broken-page recovery** — if muse.ai ever loads as raw code, the app detects it, clears cache and reloads automatically (manual: Ctrl+Shift+R or tray → Hard reload)
 - **Onboarding tour** on first launch and every update (replayable from Aria Settings → Appearance)
 - **In-app update check** — version and update status in the Inspector header, with a download button when a newer release exists
@@ -130,7 +137,7 @@ target builds without it.
   `contextBridge` API (settings are validated in the main process)
 - **`splash.html`**, **`offline.html` / `offline.js`** — the launch splash and
   the offline screen, both local pages
-- **`preload-float.js`** — the floating button's click / file-drop handling
+- **`preload-float.js`** — the floating button's click, drag, right-click menu and file-drop handling
 - **`assets/logo.svg`** — source of the logo; `assets/icon.png` and
   `build/icon.ico` are rendered from it
 

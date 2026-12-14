@@ -42,6 +42,7 @@ function apply(s) {
   $('#ver').textContent = 'v' + s.version;
   $('#about-ver').textContent = 'Version ' + s.version;
   $$('input[data-key]').forEach((cb) => { cb.checked = !!s[cb.dataset.key]; });
+  $$('select[data-sel]').forEach((el) => { if (s[el.dataset.sel] != null) el.value = String(s[el.dataset.sel]); });
   const out = $('#zoom');
   const pct = zoomPct(s.zoomLevel || 0);
   if (out.textContent !== pct) {
@@ -85,6 +86,10 @@ function build() {
   });
 
   $$('input[data-key]').forEach((cb) => cb.addEventListener('change', () => set(cb.dataset.key, cb.checked)));
+  $$('select[data-sel]').forEach((el) => el.addEventListener('change', () => {
+    const v = /^\d+$/.test(el.value) ? Number(el.value) : el.value;
+    set(el.dataset.sel, v, 'Saved');
+  }));
 
   $('#swatches').innerHTML = ACCENTS.map(([c, n]) =>
     `<button class="swatch" data-c="${c}" title="${n}" style="background:${c};color:${c}">

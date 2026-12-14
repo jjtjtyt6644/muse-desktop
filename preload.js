@@ -15,6 +15,7 @@ const state = {
   net: [], timeline: [], turns: 0, turnStart: 0, lastMutation: 0,
   estTokensOut: 0, sessionStart: Date.now(), seenStatus: new Map(),
   streaming: false, streamChars: 0, accent: localStorage.getItem('aria-accent') || '#b8f5d0',
+  onlyErrors: false, expanded: new Set(), width: 400,
 };
 const fmtTime = (t) => new Date(t).toLocaleTimeString('en-GB');
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -35,116 +36,253 @@ const ACTIONS = [
   ['Keyboard shortcuts', () => showShortcuts()],
 ];
 
+
+const svg = (d, w = 16) => `<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const IC = {
+  close: svg('<path d="M18 6 6 18M6 6l12 12"/>'),
+  gear: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
+  refresh: svg('<path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/>'),
+  search: svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>', 14),
+  pause: svg('<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>', 14),
+  play: svg('<path d="M7 5v14l11-7z"/>', 14),
+  export: svg('<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>'),
+  camera: svg('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>'),
+  mini: svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M14 4v16"/>'),
+  focus: svg('<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>'),
+  trash: svg('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'),
+  pulse: svg('<path d="M3 12h4l3-8 4 16 3-8h4"/>', 28),
+  list: svg('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>', 28),
+  chev: svg('<path d="m9 6 6 6-6 6"/>', 12),
+};
+const TABS = [['activity', 'Activity'], ['timeline', 'Timeline'], ['prompts', 'Prompts'], ['notes', 'Notes'], ['keys', 'Keys'], ['settings', 'Settings']];
+
 function build() {
   host = document.createElement('div');
   host.id = 'aria-inspector-host';
   // Stays in the layout and slides in/out; hidden from clicks and focus while closed.
-  host.style.cssText = 'position:fixed;top:0;right:0;height:100vh;width:372px;z-index:2147483646;transform:translateX(104%);opacity:0;visibility:hidden;pointer-events:none;will-change:transform;transition:transform .18s cubic-bezier(.4,0,1,1),opacity .18s ease,visibility 0s linear .18s;';
+  host.style.cssText = `position:fixed;top:0;right:0;height:100vh;width:${state.width}px;z-index:2147483646;transform:translateX(104%);opacity:0;visibility:hidden;pointer-events:none;will-change:transform;transition:transform .18s cubic-bezier(.4,0,1,1),opacity .18s ease,visibility 0s linear .18s;`;
   host.classList.toggle('rm', !!state.reduceMotion);
   root = host.attachShadow({ mode: 'open' });
   root.innerHTML = `
   <style>
-    *{box-sizing:border-box;font-family:Consolas,'Cascadia Code',monospace}
-    :host{--ease:cubic-bezier(.22,1,.36,1)}
+    *{box-sizing:border-box;margin:0}
+    :host{--ease:cubic-bezier(.22,1,.36,1);--bg:#101216;--s1:#15181d;--s2:#1b1f25;--s3:#232830;--line:#262b33;--tx:#e8ebf0;--dim:#a0a8b4;--faint:#8b94a1;
+      --ui:'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;--mono:'Cascadia Code',Consolas,monospace}
     @keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
     @keyframes rowIn{from{opacity:0;transform:translateX(10px)}to{opacity:1;transform:none}}
-    @keyframes flash{from{background:color-mix(in srgb,var(--accent) 14%,transparent)}to{background:transparent}}
+    @keyframes flash{from{background:color-mix(in srgb,var(--accent) 13%,transparent)}to{background:transparent}}
     @keyframes bump{0%{transform:scale(1)}35%{transform:scale(1.18)}100%{transform:scale(1)}}
     @keyframes statBump{0%{transform:translateY(0);opacity:1}30%{transform:translateY(-3px);opacity:.55}100%{transform:none;opacity:1}}
-    @keyframes pulse{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--accent) 55%,transparent)}50%{box-shadow:0 0 0 4px transparent}}
+    @keyframes blink{0%,100%{opacity:1}50%{opacity:.35}}
     @keyframes spin{to{transform:rotate(360deg)}}
-    .panel{height:100%;background:#14161a;color:#d7dce2;border-left:1px solid #2b2f36;display:flex;flex-direction:column;font-size:12px;box-shadow:-18px 0 40px rgba(0,0,0,.35)}
-    .head{padding:12px 14px;border-bottom:1px solid #2b2f36;display:flex;align-items:center;gap:8px}
-    .dot{width:10px;height:10px;border-radius:3px;background:radial-gradient(circle at 35% 35%,#b8f5d0 0 40%,#f7a8c4 41%);transition:transform .3s var(--ease)}
-    .panel.live .dot{animation:pulse 1.6s ease-in-out infinite}
-    .head b{font-size:13px;color:#fff}.head span{color:#7d8590}
-    .stats{padding:10px 14px;border-bottom:1px solid #2b2f36;display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px 12px}
-    .stats div b{color:var(--accent);font-size:15px;display:block;transform-origin:left center;transition:color .3s ease}
-    .stats div b.bump{animation:statBump .42s var(--ease)}
-    .stats div span{color:#7d8590}
-    .spark{padding:6px 14px 0}.spark canvas{width:100%;height:34px;display:block;transition:opacity .3s ease}
-    .tabs{display:flex;gap:4px;padding:8px 10px 0;flex-wrap:wrap;position:relative}
-    .tab{background:#1d2026;color:#9aa3ad;border:1px solid #2b2f36;border-bottom:none;border-radius:7px 7px 0 0;padding:5px 9px;cursor:pointer;transition:background .18s ease,color .18s ease}
-    .tab:hover{transform:none;color:#d7dce2}
-    .tab.on{background:#22262e;color:#fff}
-    .ind{position:absolute;left:0;bottom:0;height:2px;width:1px;background:var(--accent);border-radius:2px;transform-origin:left;pointer-events:none;transition:transform .28s var(--ease),opacity .2s ease;opacity:0}
-    .tools{display:flex;gap:6px;padding:8px 10px;background:#191c21;border-bottom:1px solid #22262e;align-items:center}
-    .tools input{flex:1;background:#101216;color:#d7dce2;border:1px solid #2b2f36;border-radius:6px;padding:5px 8px;font-size:12px;outline:none;transition:border-color .18s ease,box-shadow .18s ease}
-    .tools input:focus,input:focus,textarea#snip-text:focus{border-color:var(--accent)!important;box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent)}
-    .tools label{color:#9aa3ad;display:flex;gap:4px;align-items:center;cursor:pointer;white-space:nowrap}
-    .body{flex:1;overflow-y:auto;padding:10px 14px;background:#191c21}
-    .body.swap>*{animation:rise .26s var(--ease) both}
-    .body.swap>*:nth-child(2){animation-delay:.02s}.body.swap>*:nth-child(3){animation-delay:.04s}.body.swap>*:nth-child(4){animation-delay:.06s}
-    .body.swap>*:nth-child(5){animation-delay:.08s}.body.swap>*:nth-child(6){animation-delay:.1s}.body.swap>*:nth-child(n+7){animation-delay:.12s}
-    .row{padding:5px 0;border-bottom:1px solid #22262e;line-height:1.45;word-break:break-all}
-    .row.new{animation:rowIn .3s var(--ease) both,flash 1.2s ease-out both}
-    .t{color:#5f6873}.ok{color:#7ee2a8}.bad{color:#ff8f8f}.warn{color:#ffd479}.dim{color:#7d8590}
-    .count{background:#2b3038;color:var(--accent);border-radius:8px;padding:0 6px;margin-left:4px;display:inline-block}
-    .count.bump{animation:bump .32s var(--ease)}
-    .foot{padding:10px 14px;border-top:1px solid #2b2f36;display:flex;gap:6px;flex-wrap:wrap}
-    button{background:#22262e;color:#d7dce2;border:1px solid #333943;border-radius:7px;padding:6px 10px;cursor:pointer;font-size:12px;transition:background .15s ease,color .15s ease,border-color .15s ease,transform .15s var(--ease)}
-    button:hover{background:#2b3038;color:#fff;border-color:#414854;transform:translateY(-1px)}
-    button:active{transform:scale(.96);transition-duration:.06s}
-    button.busy::before{content:'';display:inline-block;width:9px;height:9px;margin-right:6px;vertical-align:-1px;border:1.5px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite}
+    .panel{height:100%;background:var(--bg);color:var(--tx);border-left:1px solid var(--line);display:flex;flex-direction:column;font:13px/1.45 var(--ui);box-shadow:-24px 0 48px rgba(0,0,0,.4)}
+    button{font:inherit;color:inherit;cursor:pointer}
+    /* Header */
+    .head{display:flex;align-items:center;gap:10px;padding:12px 10px 12px 14px;border-bottom:1px solid var(--line)}
+    .logo{width:28px;height:28px;border-radius:8px;flex:none}
+    .ttl{display:flex;flex-direction:column;min-width:0;flex:1}
+    .ttl b{font-size:14px;font-weight:650;letter-spacing:-.01em}
+    .ttl span{font-size:11.5px;color:var(--faint)}
+    .live{display:none;align-items:center;gap:6px;font-size:11px;font-weight:600;color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent);padding:3px 8px;border-radius:99px}
+    .live i{width:6px;height:6px;border-radius:50%;background:currentColor;animation:blink 1.2s ease-in-out infinite}
+    .panel.isLive .live{display:inline-flex}
+    .ib{width:32px;height:32px;display:grid;place-items:center;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--dim);transition:background .15s,color .15s,transform .15s var(--ease)}
+    .ib:hover{background:var(--s3);color:var(--tx)}
+    .ib:active{transform:scale(.92)}
+    .ib.close:hover{background:#3a1f24;color:#ffb3b3}
+    .ib.busy svg{animation:spin .8s linear infinite}
+    .ib:focus-visible,.tab:focus-visible,.act:focus-visible,.chip:focus-visible,.btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+    /* Update bar */
     .updbar{display:grid;grid-template-rows:0fr;transition:grid-template-rows .3s var(--ease),opacity .25s ease;opacity:0}
     .updbar.show{grid-template-rows:1fr;opacity:1}
     .updbar>div{overflow:hidden}
-    .updbar>div>div{padding:8px 14px;border-bottom:1px solid #2b2f36}
-    textarea{width:100%;height:100%;background:#191c21;color:#d7dce2;border:none;outline:none;resize:none;padding:4px;font-size:12px;line-height:1.5}
-    .snippet{border:1px solid #2b2f36;border-radius:8px;padding:8px 10px;margin-bottom:8px;cursor:pointer;transition:border-color .18s ease,transform .18s var(--ease),background .18s ease}
-    .snippet:hover{border-color:var(--accent);transform:translateX(-2px);background:#1d2026}
+    .updbar>div>div{display:flex;align-items:center;gap:10px;justify-content:space-between;margin:10px 14px 0;padding:9px 12px;border-radius:10px;background:var(--s2);border:1px solid var(--line);font-size:12.5px}
+    /* Overview */
+    .over{padding:12px 14px 4px;display:grid;gap:8px}
+    .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+    .stat{background:var(--s1);border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-width:0}
+    .stat span{display:block;font-size:10.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .stat b{display:block;font:600 17px/1.3 var(--ui);font-variant-numeric:tabular-nums;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transform-origin:left center}
+    .stat b.bump{animation:statBump .42s var(--ease)}
+    .stat.hl b{color:var(--accent)}
+    .spark{background:var(--s1);border:1px solid var(--line);border-radius:10px;padding:8px 10px 6px}
+    .sp-h{display:flex;justify-content:space-between;align-items:baseline;font-size:10.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--faint)}
+    .sp-h b{font:600 12px var(--mono);letter-spacing:0;text-transform:none;color:var(--dim)}
+    .spark canvas{width:100%;height:38px;display:block;margin-top:4px;transition:opacity .3s ease}
+    .sp-empty{font-size:12px;color:var(--faint);height:38px;display:flex;align-items:center}
+    /* Tabs: segmented pills, scrolls sideways if narrow */
+    .tabs{position:relative;display:flex;gap:0;margin:10px 14px 0;padding:3px;background:var(--s1);border:1px solid var(--line);border-radius:10px;overflow-x:auto;scrollbar-width:none}
+    .tabs::-webkit-scrollbar{display:none}
+    .tab{position:relative;z-index:1;flex:1 0 auto;background:none;border:0;border-radius:7px;padding:6px 7px;font-size:12px;font-weight:550;color:var(--dim);white-space:nowrap;transition:color .2s}
+    .tab:hover{color:var(--tx)}
+    .tab.on{color:var(--tx)}
+    .tab .n{margin-left:4px;font-size:10.5px;color:var(--faint);font-variant-numeric:tabular-nums}
+    .ind{position:absolute;left:0;top:0;height:0;width:0;background:var(--s3);border-radius:7px;box-shadow:inset 0 -2px 0 var(--accent);pointer-events:none;opacity:0;transition:transform .3s var(--ease),width .3s var(--ease),opacity .2s}
+    /* Tools */
+    .tools{display:flex;gap:6px;padding:10px 14px 8px;align-items:center}
+    .search{flex:1;display:flex;align-items:center;gap:6px;background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:0 9px;color:var(--faint);transition:border-color .18s,box-shadow .18s}
+    .search:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent)}
+    .search{height:32px}.search input{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--tx);font:12.5px var(--ui);padding:0}
+    .chip{height:32px;border:1px solid var(--line);background:var(--s1);color:var(--dim);border-radius:8px;padding:0 10px;font-size:12px;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;transition:background .15s,color .15s,border-color .15s}
+    .chip:hover{color:var(--tx);border-color:#39404b}
+    .chip.on{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,transparent);background:color-mix(in srgb,var(--accent) 10%,transparent)}
+    /* Body */
+    .body{flex:1;overflow-y:auto;padding:2px 14px 12px;scrollbar-width:thin;scrollbar-color:#2c323b transparent}
+    .body.swap>*{animation:rise .26s var(--ease) both}
+    .body.swap>*:nth-child(2){animation-delay:.02s}.body.swap>*:nth-child(3){animation-delay:.04s}.body.swap>*:nth-child(4){animation-delay:.06s}
+    .body.swap>*:nth-child(5){animation-delay:.08s}.body.swap>*:nth-child(n+6){animation-delay:.1s}
+    .new{animation:rowIn .3s var(--ease) both,flash 1.2s ease-out both}
+    .ok{color:#7ee2a8}.bad{color:#ff9a9a}.warn{color:#ffd479}.dim{color:var(--dim)}.faint{color:var(--faint)}
+    /* Requests */
+    .req{display:grid;grid-template-columns:40px 44px minmax(0,1fr) auto;align-items:center;gap:8px;padding:7px 8px;margin:0 -8px;border-radius:8px;cursor:pointer;font:12px var(--mono);transition:background .12s}
+    .req:hover{background:var(--s1)}
+    .req.open{background:var(--s2)}
+    .st{font-weight:600;text-align:center;border-radius:5px;padding:1px 0;font-size:11px}
+    .st.ok{background:rgba(126,226,168,.12)}.st.warn{background:rgba(255,212,121,.12)}.st.bad{background:rgba(255,154,154,.14)}
+    .m{color:var(--faint);font-size:11px}
+    .p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--tx)}
+    .ms{color:var(--faint);font-size:11px;font-variant-numeric:tabular-nums;display:flex;gap:6px;align-items:center}
+    .ms.slow{color:#ffd479}
+    .count{background:var(--s3);color:var(--accent);border-radius:99px;padding:0 6px;font-size:10.5px;display:inline-block}
+    .count.bump{animation:bump .32s var(--ease)}
+    .det{display:none;margin:2px -8px 6px;padding:8px 10px;border-radius:0 0 8px 8px;background:var(--s2);font:11.5px/1.6 var(--mono);color:var(--dim);word-break:break-all}
+    .det b{color:var(--faint);font-weight:500;display:inline-block;width:64px}
+    .req.open+.det{display:block}
+    .req.open{border-radius:8px 8px 0 0}
+    /* Timeline */
+    .tl{position:relative;padding:6px 0 6px 22px}
+    .tl::before{content:'';position:absolute;left:6px;top:0;bottom:0;width:1px;background:var(--line)}
+    .tl::after{content:'';position:absolute;left:2px;top:12px;width:9px;height:9px;border-radius:50%;background:var(--bg);border:2px solid var(--faint)}
+    .tl.done::after{border-color:var(--accent);background:var(--accent)}
+    .tl.sent::after{border-color:#8ecbff}
+    .tl div{display:flex;justify-content:space-between;gap:10px}
+    .tl span{color:var(--tx)}
+    .tl time{color:var(--faint);font:11px var(--mono);white-space:nowrap}
+    /* Empty states */
+    .empty{display:grid;justify-items:center;gap:6px;text-align:center;padding:42px 20px;color:var(--faint)}
+    .empty svg{color:#3a414c;margin-bottom:4px}
+    .empty b{color:var(--dim);font-size:13.5px;font-weight:600}
+    .empty span{font-size:12.5px;max-width:260px}
+    /* Keys */
+    .key{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
+    .key span{color:var(--dim)}
+    .kb{display:flex;gap:3px;flex:none}
+    kbd{font:11.5px var(--mono);background:var(--s2);border:1px solid #333a44;border-bottom-width:2px;border-radius:5px;padding:1px 6px;color:var(--tx)}
+    .sec{font-size:10.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--faint);margin:14px 0 4px}
+    .sec:first-child{margin-top:6px}
+    /* Settings rows */
+    .sw{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer}
+    .sw div{flex:1;min-width:0}
+    .sw b{display:block;font-weight:600;color:var(--tx)}
+    .sw small{display:block;font-size:12px;color:var(--faint)}
+    .sw input{appearance:none;flex:none;width:34px;height:20px;border-radius:99px;background:#2c323b;position:relative;cursor:pointer;transition:background .2s}
+    .sw input::after{content:'';position:absolute;left:3px;top:3px;width:14px;height:14px;border-radius:50%;background:#c9ced6;transition:transform .25s cubic-bezier(.34,1.56,.64,1),background .2s}
+    .sw input:checked{background:var(--accent)}
+    .sw input:checked::after{transform:translateX(14px);background:#0d1512}
+    .sw input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+    .card{background:var(--s1);border:1px solid var(--line);border-radius:10px;padding:12px;margin:8px 0}
+    .card p{color:var(--faint);font-size:12.5px;margin:3px 0 10px}
+    .btn{background:var(--s3);color:var(--tx);border:1px solid #333a44;border-radius:8px;padding:7px 12px;font-size:12.5px;transition:background .15s,border-color .15s,transform .15s var(--ease)}
+    .btn:hover{background:#2b3139;border-color:#414854}
+    .btn:active{transform:scale(.96)}
+    .btn.primary{background:var(--accent);color:#0d1512;border-color:transparent;font-weight:650}
+    .btn.primary:hover{filter:brightness(1.07);background:var(--accent)}
+    .btns{display:flex;gap:6px;flex-wrap:wrap}
+    /* Notes + prompts */
+    textarea{width:100%;background:var(--s1);color:var(--tx);border:1px solid var(--line);border-radius:10px;outline:none;resize:none;padding:10px 12px;font:12.5px/1.55 var(--mono);transition:border-color .18s,box-shadow .18s}
+    textarea:focus,.field:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent)}
+    #pad{height:calc(100% - 6px);margin-top:4px}
+    .field{width:100%;background:var(--s1);color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:12.5px var(--ui);outline:none}
+    .snippet{position:relative;background:var(--s1);border:1px solid var(--line);border-radius:10px;padding:10px 34px 10px 12px;margin-bottom:8px;cursor:pointer;transition:border-color .18s,transform .18s var(--ease),background .18s}
+    .snippet:hover{border-color:color-mix(in srgb,var(--accent) 60%,transparent);background:var(--s2);transform:translateX(-2px)}
     .snippet:active{transform:scale(.985)}
-    .snippet .del{transition:transform .15s var(--ease),opacity .15s;opacity:.6}.snippet .del:hover{transform:scale(1.25);opacity:1}
-    @media (prefers-reduced-motion:reduce){*,*::before{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
-    :host(.rm) *,:host(.rm) *::before{animation:none!important;transition:none!important}
-    .primary{background:var(--accent);color:#0d1512;border-color:transparent;font-weight:700}.primary:hover{background:var(--accent);color:#0d1512;filter:brightness(1.08)}
-    .snippet b{color:#fff;display:block;margin-bottom:2px}
-    .snippet span{color:#9aa3ad}
-    .snippet .del{float:right;color:#ff8f8f}
-    kbd{background:#22262e;border:1px solid #333943;border-radius:5px;padding:1px 6px}
+    .snippet b{display:block;color:var(--tx);font-weight:600;margin-bottom:2px}
+    .snippet span{color:var(--faint);font-size:12px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+    .snippet .del{position:absolute;right:8px;top:8px;width:22px;height:22px;display:grid;place-items:center;border-radius:6px;color:var(--faint);font-size:12px;transition:background .15s,color .15s}
+    .snippet .del:hover{background:#3a1f24;color:#ffb3b3}
+    /* Footer actions */
+    .foot{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;padding:8px 10px 10px;border-top:1px solid var(--line);background:var(--s1)}
+    .act{display:grid;justify-items:center;gap:3px;background:none;border:0;border-radius:8px;padding:7px 2px 6px;color:var(--dim);font-size:11px;transition:background .15s,color .15s,transform .15s var(--ease)}
+    .act:hover{background:var(--s3);color:var(--tx)}
+    .act:active{transform:scale(.94)}
+    .act.danger:hover{color:#ffb3b3}
+    @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+    :host(.rm) *,:host(.rm) *::before,:host(.rm) *::after{animation:none!important;transition:none!important}
   </style>
-  <div class="panel" style="--accent:${state.accent}">
-    <div class="head"><span class="dot"></span><b>Aria Inspector</b><span id="ver">checking version…</span><span style="flex:1"></span><button id="upd">Check updates</button></div>
+  <div class="panel" style="--accent:${state.accent}" role="complementary" aria-label="Aria Inspector">
+    <header class="head">
+      <img class="logo" src="${ARIA_ICON}" alt="">
+      <div class="ttl"><b>Inspector</b><span id="ver">Aria Desktop</span></div>
+      <span class="live" title="Aria is replying"><i></i>Live</span>
+      <button class="ib" id="upd" title="Check for updates" aria-label="Check for updates">${IC.refresh}</button>
+      <button class="ib" id="gear" title="Aria Settings (Ctrl+,)" aria-label="Aria Settings">${IC.gear}</button>
+      <button class="ib close" id="close" title="Close (Esc)" aria-label="Close Inspector">${IC.close}</button>
+    </header>
     <div class="updbar" id="updbarwrap"><div><div id="updbar"></div></div></div>
-    <div class="stats" id="stats"></div>
-    <div class="spark"><canvas id="spark" width="340" height="34"></canvas></div>
-    <div class="tabs">
-      <button class="tab on" data-tab="activity">Activity</button>
-      <button class="tab" data-tab="timeline">Timeline</button>
-      <button class="tab" data-tab="prompts">Prompts</button>
-      <button class="tab" data-tab="notes">Scratchpad</button>
-      <button class="tab" data-tab="keys">Keys</button>
-      <button class="tab" data-tab="settings">Wrapper Settings</button>
+    <section class="over">
+      <div class="stats" id="stats"></div>
+      <div class="spark"><div class="sp-h">Response latency <b id="lat">—</b></div><canvas id="spark"></canvas><div class="sp-empty" id="sp-empty">Waiting for requests…</div></div>
+    </section>
+    <nav class="tabs" id="tabs" role="tablist">
       <span class="ind" id="ind"></span>
-    </div>
+      ${TABS.map(([id, label], i) => `<button class="tab${i ? '' : ' on'}" role="tab" data-tab="${id}">${label}${id === 'activity' || id === 'timeline' ? `<span class="n" id="n-${id}"></span>` : ''}</button>`).join('')}
+    </nav>
     <div class="tools" id="tools">
-      <input id="filter" placeholder="Filter…">
-      <label><input type="checkbox" id="telemetry" checked> hide telemetry</label>
-      <button id="pause">Pause</button>
+      <label class="search">${IC.search}<input id="filter" placeholder="Filter requests…" spellcheck="false"></label>
+      <button class="chip" id="errs" title="Show only failed requests">Errors</button>
+      <button class="chip${state.hideTelemetry ? ' on' : ''}" id="telemetry" title="Hide analytics and logging calls">No telemetry</button>
+      <button class="chip" id="pause" title="Pause live updates" aria-label="Pause">${IC.pause}</button>
     </div>
     <div class="body" id="body"></div>
-    <div class="foot">
-      <button id="export">Export chat .md</button>
-      <button id="shot">Screenshot</button>
-      <button id="mini">Mini mode</button>
-      <button id="focus">Focus mode</button>
-      <button id="clear">Clear log</button>
-    </div>
+    <footer class="foot">
+      <button class="act" id="export" title="Export this chat as Markdown">${IC.export}Export</button>
+      <button class="act" id="shot" title="Screenshot to chat (Ctrl+Shift+S)">${IC.camera}Screenshot</button>
+      <button class="act" id="mini" title="Mini always-on-top panel (Ctrl+Shift+M)">${IC.mini}Mini</button>
+      <button class="act" id="focus" title="Hide Muse's sidebar">${IC.focus}Focus</button>
+      <button class="act danger" id="clear" title="Clear the activity and timeline logs">${IC.trash}Clear</button>
+    </footer>
   </div>`;
   document.documentElement.appendChild(host);
   bodyEl = root.getElementById('body');
   statsEl = root.getElementById('stats');
+  const $ = (id) => root.getElementById(id);
   root.querySelectorAll('.tab').forEach(tab => tab.addEventListener('click', () => switchTab(tab.dataset.tab)));
-  root.getElementById('export').addEventListener('click', exportChat);
-  root.getElementById('upd').addEventListener('click', () => checkUpdates(true));
+  $('tabs').addEventListener('scroll', moveIndicator, { passive: true });
+  $('export').addEventListener('click', exportChat);
+  $('upd').addEventListener('click', () => checkUpdates(true));
+  $('gear').addEventListener('click', () => ipcRenderer.send('aria:open-settings'));
+  $('close').addEventListener('click', () => setOpen(false));
   checkUpdates(false);
-  root.getElementById('shot').addEventListener('click', () => ipcRenderer.send('aria:screenshot'));
-  root.getElementById('mini').addEventListener('click', () => ipcRenderer.send('aria:mini'));
-  root.getElementById('focus').addEventListener('click', toggleFocus);
-  root.getElementById('clear').addEventListener('click', () => { state.net = []; state.timeline = []; render(currentTab()); });
-  root.getElementById('filter').addEventListener('input', (e) => { state.filter = e.target.value.toLowerCase(); render(currentTab()); });
-  root.getElementById('telemetry').addEventListener('change', (e) => { state.hideTelemetry = e.target.checked; render(currentTab()); });
-  root.getElementById('pause').addEventListener('click', (e) => { state.paused = !state.paused; e.target.textContent = state.paused ? 'Resume' : 'Pause'; });
+  $('shot').addEventListener('click', () => ipcRenderer.send('aria:screenshot'));
+  $('mini').addEventListener('click', () => ipcRenderer.send('aria:mini'));
+  $('focus').addEventListener('click', toggleFocus);
+  $('clear').addEventListener('click', () => { state.net = []; state.timeline = []; state.expanded.clear(); renderStats(); drawSpark(); render(currentTab()); });
+  $('filter').addEventListener('input', (e) => { state.filter = e.target.value.toLowerCase(); render(currentTab()); });
+  $('errs').addEventListener('click', (e) => { state.onlyErrors = !state.onlyErrors; e.currentTarget.classList.toggle('on', state.onlyErrors); render(currentTab()); });
+  $('telemetry').addEventListener('click', (e) => { state.hideTelemetry = !state.hideTelemetry; e.currentTarget.classList.toggle('on', state.hideTelemetry); render(currentTab()); });
+  $('pause').addEventListener('click', (e) => {
+    state.paused = !state.paused;
+    const b = e.currentTarget;
+    b.classList.toggle('on', state.paused);
+    b.innerHTML = state.paused ? IC.play : IC.pause;
+    b.title = state.paused ? 'Resume live updates' : 'Pause live updates';
+    if (!state.paused) render(currentTab());
+  });
+  // Click a request to see its details.
+  bodyEl.addEventListener('click', (e) => {
+    const row = e.target.closest('.req');
+    if (!row) return;
+    const id = +row.dataset.id;
+    if (state.expanded.has(id)) state.expanded.delete(id); else state.expanded.add(id);
+    row.classList.toggle('open');
+  });
+  // Esc closes the drawer (unless you're typing in it).
+  root.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const t = e.composedPath()[0];
+    if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT') && t.value) { t.blur(); return; }
+    setOpen(false);
+  });
   renderStats(); render('activity');
   setInterval(() => { if (state.open) { renderStats(); drawSpark(); } }, 4000);
 }
@@ -164,6 +302,15 @@ function applyWrapperSettings(s) {
   state.reduceMotion = !!s.reduceMotion;
   host?.classList.toggle('rm', state.reduceMotion);
   dockEnabled = s.showDock !== false;
+  if (typeof s.inspectorWidth === 'number' && s.inspectorWidth !== state.width) {
+    state.width = s.inspectorWidth;
+    if (host) { host.style.width = state.width + 'px'; requestAnimationFrame(() => { moveIndicator(); drawSpark(); }); }
+  }
+  if (typeof s.hideTelemetry === 'boolean' && !applyWrapperSettings.seen) {
+    applyWrapperSettings.seen = true;
+    state.hideTelemetry = s.hideTelemetry;
+    root?.getElementById('telemetry')?.classList.toggle('on', s.hideTelemetry);
+  }
   updateDock();
 }
 ipcRenderer.invoke('aria:get-settings').then(applyWrapperSettings).catch(() => {});
@@ -188,6 +335,7 @@ function setOpen(open) {
     renderStats(); render(currentTab(), true); drawSpark();
     requestAnimationFrame(moveIndicator);
   } else {
+    if (host.matches(':focus-within')) document.activeElement?.blur?.();
     host.style.transition = rm ? 'none'
       : 'transform .2s cubic-bezier(.4,0,1,1),opacity .2s ease,visibility 0s linear .2s';
     host.style.transform = 'translateX(104%)';
@@ -203,7 +351,9 @@ function moveIndicator() {
   const tab = root?.querySelector('.tab.on');
   if (!ind || !tab) return;
   ind.style.opacity = '1';
-  ind.style.transform = `translate(${tab.offsetLeft}px, ${tab.offsetTop + tab.offsetHeight - 2 - ind.offsetTop}px) scaleX(${tab.offsetWidth})`;
+  ind.style.width = tab.offsetWidth + 'px';
+  ind.style.height = tab.offsetHeight + 'px';
+  ind.style.transform = `translate(${tab.offsetLeft}px, ${tab.offsetTop}px)`;
 }
 
 let updHideTimer = null;
@@ -218,18 +368,19 @@ async function checkUpdates(manual) {
   const ver = root?.getElementById('ver');
   const btn = root?.getElementById('upd');
   if (!ver) return;
-  if (manual && btn) { btn.textContent = 'Checking…'; btn.classList.add('busy'); }
-  const r = await ipcRenderer.invoke('aria:check-updates');
-  if (btn) { btn.textContent = 'Check updates'; btn.classList.remove('busy'); }
-  ver.textContent = 'v' + r.current;
+  if (manual && btn) btn.classList.add('busy');
+  let r;
+  try { r = await ipcRenderer.invoke('aria:check-updates'); } catch { r = { error: true, current: '' }; }
+  if (btn) btn.classList.remove('busy');
+  if (r.current) ver.textContent = 'Aria Desktop v' + r.current;
   if (r.newer) {
-    showUpdBar(`<span style="color:var(--accent)">Update available: v${esc(r.latest)}</span> <button id="upd-dl">Download</button>`);
+    showUpdBar(`<span style="color:var(--accent);font-weight:600">v${esc(r.latest)} is available</span><button class="btn primary" id="upd-dl">Download</button>`);
     root.getElementById('upd-dl').addEventListener('click', () => ipcRenderer.send('aria:open-url', r.url));
   } else if (manual) {
     showUpdBar(r.error
-      ? '<span class="bad">Update check failed (offline?).</span>'
-      : `<span class="ok">You're on the latest version (v${esc(r.current)}).</span>`);
-    updHideTimer = setTimeout(() => root.getElementById('updbarwrap').classList.remove('show'), 6000);
+      ? '<span class="bad">Couldn\'t check for updates. Are you offline?</span>'
+      : `<span class="ok">You're up to date (v${esc(r.current)}).</span>`);
+    updHideTimer = setTimeout(() => root.getElementById('updbarwrap').classList.remove('show'), 5000);
   }
 }
 
@@ -239,6 +390,7 @@ function switchTab(name) {
   root.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.tab === name));
   if (!state.open) setOpen(true);
   else render(name, changed);
+  root.querySelector('.tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   requestAnimationFrame(moveIndicator);
 }
 const currentTab = () => root?.querySelector('.tab.on')?.dataset.tab || 'activity';
@@ -255,53 +407,70 @@ function renderStats() {
   const mins = Math.max(1, Math.round((Date.now() - state.sessionStart) / 60000));
   const tps = state.streaming && state.turnStart
     ? Math.round((state.streamChars / 4) / Math.max(1, (Date.now() - state.turnStart) / 1000)) : 0;
+  const tele = state.net.filter(e => TELEMETRY.test(e.path)).length;
+  const fails = state.net.filter(e => !TELEMETRY.test(e.path) && (e.status >= 400 || e.status === 0)).length;
   const cells = [
-    [state.turns, 'turns sent'],
-    ['~' + state.estTokensOut.toLocaleString(), 'est. tokens'],
-    [state.streaming ? tps + '/s' : '—', 'stream speed'],
-    [state.net.length, 'network calls'],
-    [state.net.filter(e => TELEMETRY.test(e.path)).length, 'telemetry'],
-    [mins + 'm', 'session'],
+    [state.turns, 'Turns', 1],
+    ['~' + state.estTokensOut.toLocaleString(), 'Est. tokens', 1],
+    [state.streaming ? tps + '/s' : '—', 'Speed'],
+    [(state.net.length - tele).toLocaleString(), 'Requests'],
+    [fails, 'Failed'],
+    [mins < 60 ? mins + 'm' : Math.floor(mins / 60) + 'h ' + (mins % 60) + 'm', 'Session'],
   ];
   if (!statsEl.children.length) {
-    statsEl.innerHTML = cells.map(([, l]) => `<div><b></b><span>${l}</span></div>`).join('');
+    statsEl.innerHTML = cells.map(([, l, hl]) => `<div class="stat${hl ? ' hl' : ''}"><span>${l}</span><b></b></div>`).join('');
   }
   // Update values in place; a changed value gets a short bump.
   cells.forEach(([v], i) => {
-    const b = statsEl.children[i].firstElementChild;
+    const b = statsEl.children[i].querySelector('b');
     const s = String(v);
     if (b.textContent === s) return;
     const first = b.textContent === '';
     b.textContent = s;
-    if (first || i === 2 || i === 3 || i === 4) return; // fast-moving counters stay calm
+    if (i === 4) b.className = fails ? 'bad' : '';
+    if (first || i === 2 || i === 3) return; // fast-moving counters stay calm
     b.classList.remove('bump'); void b.offsetWidth; b.classList.add('bump');
   });
-  root.querySelector('.panel')?.classList.toggle('live', state.streaming);
+  root.querySelector('.panel')?.classList.toggle('isLive', state.streaming);
+  const na = root.getElementById('n-activity'), nt = root.getElementById('n-timeline');
+  if (na) na.textContent = state.net.length ? (state.net.length - (state.hideTelemetry ? tele : 0)) : '';
+  if (nt) nt.textContent = state.timeline.length || '';
 }
 
 function drawSpark() {
   const c = root?.getElementById('spark');
   if (!c) return;
-  const ctx = c.getContext('2d');
   const pts = state.net.filter(e => e.ms != null && !TELEMETRY.test(e.path)).slice(-60);
-  ctx.clearRect(0, 0, c.width, c.height);
-  c.style.opacity = pts.length < 2 ? '0' : '1';
+  const empty = root.getElementById('sp-empty'), lat = root.getElementById('lat');
+  c.style.display = pts.length < 2 ? 'none' : 'block';
+  empty.style.display = pts.length < 2 ? 'flex' : 'none';
+  if (pts.length) {
+    const avg = Math.round(pts.reduce((a, p) => a + p.ms, 0) / pts.length);
+    lat.textContent = `${pts[pts.length - 1].ms}ms · avg ${avg}ms`;
+  } else lat.textContent = '—';
   if (pts.length < 2) return;
+  // Match the canvas to its CSS size so the line stays crisp.
+  const dpr = window.devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
+  if (!W) return;
+  if (c.width !== Math.round(W * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
+  const ctx = c.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
   const max = Math.max(...pts.map(p => p.ms), 100);
-  const xy = pts.map((p, i) => [(i / (pts.length - 1)) * c.width, c.height - 3 - (p.ms / max) * (c.height - 8)]);
+  const xy = pts.map((p, i) => [3 + (i / (pts.length - 1)) * (W - 6), H - 3 - (p.ms / max) * (H - 8)]);
   ctx.beginPath();
   xy.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = state.accent; ctx.lineWidth = 1.5; ctx.stroke();
-  // Soft fill under the line and a dot on the latest sample.
-  ctx.lineTo(c.width, c.height); ctx.lineTo(0, c.height); ctx.closePath();
-  const g = ctx.createLinearGradient(0, 0, 0, c.height);
+  ctx.strokeStyle = state.accent; ctx.lineWidth = 1.6; ctx.stroke();
+  ctx.lineTo(W - 3, H); ctx.lineTo(3, H); ctx.closePath();
+  const g = ctx.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, state.accent + '40'); g.addColorStop(1, state.accent + '00');
   ctx.fillStyle = g; ctx.fill();
+  const avgMs = pts.reduce((a, p) => a + p.ms, 0) / pts.length, ay = H - 3 - (avgMs / max) * (H - 8);
+  ctx.save(); ctx.setLineDash([3, 4]); ctx.strokeStyle = 'rgba(255,255,255,.18)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(3, ay); ctx.lineTo(W - 3, ay); ctx.stroke(); ctx.restore();
   const [lx, ly] = xy[xy.length - 1];
-  ctx.beginPath(); ctx.arc(lx - 2, ly, 2.5, 0, Math.PI * 2); ctx.fillStyle = state.accent; ctx.fill();
-  ctx.fillStyle = '#7d8590'; ctx.font = '9px Consolas';
-  ctx.fillText(`latency ms (max ${max})`, 2, 10);
+  ctx.beginPath(); ctx.arc(lx, ly, 2.6, 0, Math.PI * 2); ctx.fillStyle = state.accent; ctx.fill();
 }
 
 // Log rows: each event gets a monotonic id, so a re-render can tell which rows
@@ -318,26 +487,32 @@ function scheduleRender(tab) {
 
 function render(tab, swap) {
   if (!bodyEl) return;
-  root.getElementById('tools').style.display = (tab === 'activity' || tab === 'timeline') ? 'flex' : 'none';
+  const logTab = tab === 'activity' || tab === 'timeline';
+  root.getElementById('tools').style.display = logTab ? 'flex' : 'none';
+  if (logTab) {
+    root.getElementById('filter').placeholder = tab === 'activity' ? 'Filter requests…' : 'Filter events…';
+    root.getElementById('errs').style.display = root.getElementById('telemetry').style.display = tab === 'activity' ? '' : 'none';
+  }
   // Tab switch: content rises in. Live log updates animate only new rows.
   bodyEl.classList.remove('swap');
   if (swap) { void bodyEl.offsetWidth; bodyEl.classList.add('swap'); bodyEl.scrollTop = 0; }
   if (tab === 'activity' || tab === 'timeline') return renderLog(tab, swap);
   if (tab === 'notes') {
-    bodyEl.innerHTML = '<textarea id="pad" placeholder="Scratchpad — saved locally in the app…"></textarea>';
+    bodyEl.innerHTML = '<textarea id="pad" placeholder="Jot anything here. Notes are saved on this PC and never sent to Muse."></textarea>';
     const pad = root.getElementById('pad');
     pad.value = localStorage.getItem('aria-scratchpad') || '';
     pad.addEventListener('input', () => localStorage.setItem('aria-scratchpad', pad.value));
     return;
   }
   if (tab === 'keys') {
-    const keys = [
-      ['Ctrl+Shift+A', 'Summon / hide Aria'], ['Ctrl+Shift+S', 'Screenshot to clipboard + open'],
-      ['Ctrl+Shift+M', 'Mini always-on-top panel'], ['Ctrl+Shift+T', 'Inspector drawer'],
-      ['Ctrl+Shift+K', 'Command palette'], ['Ctrl+Shift+Q', 'Clipboard into composer'],
-      ['Ctrl+Shift+P', 'Always-on-top toggle'], ['Ctrl+,', 'Aria Settings window'], ['Ctrl+/', 'Keyboard shortcut list'], ['Ctrl +/-/0', 'Zoom'], ['Ctrl+F', 'Find in page'],
+    const groups = [
+      ['Anywhere in Windows', [['Ctrl+Shift+A', 'Show or hide Aria'], ['Alt+Space', 'Quick chat'], ['Ctrl+Shift+S', 'Screenshot to chat'],
+        ['Ctrl+Shift+M', 'Mini panel'], ['Ctrl+Shift+Q', 'Paste clipboard into chat'], ['Ctrl+Shift+P', 'Always on top']]],
+      ['Inside Aria', [['Ctrl+Shift+T', 'Inspector'], ['Ctrl+Shift+K', 'Command palette'], ['Ctrl+,', 'Aria Settings'],
+        ['Ctrl+/', 'Shortcut cheat sheet'], ['Ctrl+F', 'Find in page'], ['Ctrl+=', 'Zoom in'], ['Ctrl+-', 'Zoom out'], ['Ctrl+0', 'Reset zoom'], ['Esc', 'Close Inspector']]],
     ];
-    bodyEl.innerHTML = keys.map(([k, d]) => `<div class="row"><kbd>${k}</kbd> <span class="dim">${d}</span></div>`).join('');
+    const kb = (k) => `<span class="kb">${k.split(/\+(?=.)/).map(p => `<kbd>${esc(p)}</kbd>`).join('')}</span>`;
+    bodyEl.innerHTML = groups.map(([g, rows]) => `<div class="sec">${g}</div>` + rows.map(([k, d]) => `<div class="key"><span>${d}</span>${kb(k)}</div>`).join('')).join('');
     return;
   }
   if (tab === 'prompts') return renderPrompts();
@@ -353,12 +528,15 @@ function renderLog(tab, swap) {
     bodyEl.innerHTML = rows.length
       ? rows.slice(-150).map(e => {
           maxId = Math.max(maxId, e.id);
-          return `<div class="row${e.id > since ? ' new' : ''}"><span class="t">${fmtTime(e.t)}</span> ${esc(e.text)}</div>`;
+          const kind = /finished/i.test(e.text) ? ' done' : /sent/i.test(e.text) ? ' sent' : '';
+          return `<div class="tl${kind}${e.id > since ? ' new' : ''}"><div><span>${esc(e.text)}</span><time>${fmtTime(e.t)}</time></div></div>`;
         }).join('')
-      : '<div class="row dim">Status events will appear here as Aria works.</div>';
+      : (state.filter ? `<div class="empty">${IC.search}<b>No matching events</b><span>Nothing in the timeline matches “${esc(state.filter)}”.</span></div>`
+        : `<div class="empty">${IC.list}<b>No events yet</b><span>Send Aria a message. Each turn, and how long it took, shows up here.</span></div>`);
   } else {
     let rows = state.net.filter(e =>
       (!state.hideTelemetry || !TELEMETRY.test(e.path)) &&
+      (!state.onlyErrors || e.status >= 400 || e.status === 0) &&
       (!state.filter || (e.method + e.host + e.path).toLowerCase().includes(state.filter)));
     // Collapse consecutive repeats.
     const collapsed = [];
@@ -374,9 +552,17 @@ function renderLog(tab, swap) {
           counts.set(e.id, e.count);
           const grew = !swap && prevCounts.has(e.id) && prevCounts.get(e.id) < e.count;
           const cls = e.status >= 400 || e.status === 0 ? 'bad' : e.status >= 300 ? 'warn' : 'ok';
-          return `<div class="row${e.id > since ? ' new' : ''}"><span class="t">${fmtTime(e.t)}</span> <span class="${cls}">${e.status || 'ERR'}</span> ${esc(e.method)} <span class="dim">${esc(e.host)}</span>${esc(e.path)} <span class="dim">${e.ms != null ? e.ms + 'ms' : ''}</span>${e.count > 1 ? `<span class="count${grew ? ' bump' : ''}">×${e.count}</span>` : ''}</div>`;
+          const path = e.path || '/';
+          const short = path.length > 1 ? path.replace(/\?.*$/, '') : path;
+          const open = state.expanded.has(e.id) ? ' open' : '';
+          return `<div class="req${open}${e.id > since ? ' new' : ''}" data-id="${e.id}" title="${esc(e.host + path)}">`
+            + `<span class="st ${cls}">${e.status || 'ERR'}</span><span class="m">${esc(e.method)}</span><span class="p">${esc(short)}</span>`
+            + `<span class="ms${e.ms > 1500 ? ' slow' : ''}">${e.count > 1 ? `<span class="count${grew ? ' bump' : ''}">×${e.count}</span>` : ''}${e.ms != null ? e.ms + 'ms' : ''}</span></div>`
+            + `<div class="det"><b>URL</b>${esc(e.host + path)}<br><b>Status</b>${e.status || 'network error'}<br><b>Time</b>${e.ms != null ? e.ms + ' ms' : '—'}<br><b>When</b>${fmtTime(e.t)}${e.count > 1 ? `<br><b>Repeats</b>${e.count}×` : ''}</div>`;
         }).join('')
-      : '<div class="row dim">Network activity will appear here (telemetry hidden).</div>';
+      : (state.filter || state.onlyErrors
+        ? `<div class="empty">${IC.search}<b>Nothing matches</b><span>${state.onlyErrors ? 'No failed requests so far. Good news.' : `No requests match “${esc(state.filter)}”.`}</span></div>`
+        : `<div class="empty">${IC.pulse}<b>Listening for activity</b><span>Requests Muse makes while you chat appear here.${state.hideTelemetry ? ' Telemetry is hidden.' : ''}</span></div>`);
     prevCounts = counts;
   }
   seen[tab] = maxId;
@@ -388,48 +574,31 @@ async function renderSettings() {
   const s = await ipcRenderer.invoke('aria:get-settings');
   if (currentTab() !== 'settings') return; // user switched tabs while we waited
   const row = (key, label, desc) => `
-    <div class="row" style="display:flex;align-items:center;gap:10px">
-      <input type="checkbox" data-set="${key}" ${s[key] ? 'checked' : ''} style="width:16px;height:16px;accent-color:var(--accent)">
-      <div><b style="color:#fff">${label}</b><br><span class="dim">${desc}</span></div>
-    </div>`;
+    <label class="sw"><div><b>${label}</b><small>${desc}</small></div><input type="checkbox" data-set="${key}" ${s[key] ? 'checked' : ''}></label>`;
   bodyEl.innerHTML = `
-    <div class="row" style="border-bottom:1px solid #333943;padding-bottom:10px">
-      <b style="color:var(--accent);font-size:13px">Wrapper settings</b>
-      <div class="dim">These control only this desktop app (Aria Desktop v${esc(s.version)}). They are stored locally on this PC and never touch your Muse account.</div>
-      <button id="set-open-app" class="primary" style="margin-top:9px">Open Aria Settings window (Ctrl+,)</button>
+    <div class="card">
+      <b>Aria Desktop v${esc(s.version)}</b>
+      <p>These settings change only this app, are stored on this PC, and never touch your Muse account. The full list is in Aria Settings.</p>
+      <div class="btns"><button class="btn primary" id="set-open-app">Open Aria Settings</button><button class="btn" id="set-welcome">Replay tour</button></div>
     </div>
-    ${row('startWithWindows', 'Start with Windows', 'Launch Aria when you sign in')}
-    ${row('floatingButton', 'Floating button', 'Always-on-top dino; click to open, drop files to share')}
-    ${row('keepAwake', 'Keep screen awake', 'Prevent display sleep during long tasks')}
-    ${row('alwaysOnTop', 'Always on top', 'Keep the Aria window above other apps')}
-    ${row('closeToTray', 'Close to tray', 'Closing the window hides Aria instead of quitting')}
-    ${row('notifyTurnDone', 'Turn-done notifications', 'Notify when a reply finishes while hidden')}
-    ${row('autoUpdateCheck', 'Auto update check', 'Check GitHub Releases on launch')}
-    <div class="row" style="display:flex;align-items:center;gap:10px">
-      <input type="checkbox" id="set-telemetry" ${state.hideTelemetry ? 'checked' : ''} style="width:16px;height:16px;accent-color:var(--accent)">
-      <div><b style="color:#fff">Hide telemetry in Activity</b><br><span class="dim">Filter falco/logging calls from the log</span></div>
-    </div>
-    <div class="row"><button id="set-accent">Cycle inspector accent</button>
-      <span class="dim"> current: <span style="color:var(--accent)">■</span> ${esc(state.accent)}</span></div>
-    <div class="row" style="border-top:1px solid #333943;padding-top:12px;margin-top:6px">
-      <b style="color:#fff;font-size:13px">Muse settings (built-in)</b>
-      <div class="dim">Account, connectors, usage, appearance and everything about Aria herself live in Muse's own settings — bottom of the left sidebar in the main window. Wrapper settings above never override them.</div>
-      <button id="set-open-muse" style="margin-top:8px">Hide inspector to reach Muse settings</button>
-      <button id="set-welcome" style="margin-top:8px;margin-left:6px">Replay welcome screen</button>
+    <div class="sec">Quick toggles</div>
+    ${row('alwaysOnTop', 'Always on top', 'Keep Aria above other windows')}
+    ${row('floatingButton', 'Floating button', 'A button on your desktop that opens Aria')}
+    ${row('showDock', 'Aria button in Muse', 'The round button in the bottom-right corner')}
+    ${row('keepAwake', 'Keep screen awake', 'Stop the display sleeping during long replies')}
+    ${row('notifyTurnDone', 'Reply notifications', 'Notify when a reply finishes while Aria is hidden')}
+    ${row('reduceMotion', 'Reduce motion', 'Turn off animations in Aria\'s own screens')}
+    <div class="card" style="margin-top:14px">
+      <b>Muse's own settings</b>
+      <p>Your account, connectors, usage and Aria's personality live in Muse, at the bottom of its left sidebar.</p>
+      <button class="btn" id="set-open-muse">Close Inspector to reach them</button>
     </div>`;
   bodyEl.querySelectorAll('[data-set]').forEach(cb => cb.addEventListener('change', async () => {
     await ipcRenderer.invoke('aria:set-setting', cb.dataset.set, cb.checked);
   }));
-  root.getElementById('set-telemetry').addEventListener('change', (e) => {
-    state.hideTelemetry = e.target.checked;
-    const t = root.getElementById('telemetry'); if (t) t.checked = e.target.checked;
-  });
-  root.getElementById('set-accent').addEventListener('click', () => { cycleAccent(); renderSettings(); });
   root.getElementById('set-open-app').addEventListener('click', () => ipcRenderer.send('aria:open-settings'));
   root.getElementById('set-welcome').addEventListener('click', () => window.__ariaWelcome());
-  root.getElementById('set-open-muse').addEventListener('click', () => {
-    setOpen(false);
-  });
+  root.getElementById('set-open-muse').addEventListener('click', () => setOpen(false));
 }
 
 function getSnippets() {
@@ -438,11 +607,13 @@ function getSnippets() {
 function renderPrompts() {
   const snips = getSnippets();
   bodyEl.innerHTML = `
-    ${snips.map((s, i) => `<div class="snippet" data-i="${i}"><span class="del" data-del="${i}">✕</span><b>${esc(s.title)}</b><span>${esc(s.text.slice(0, 140))}</span></div>`).join('') || '<div class="row dim">No snippets yet. Save your go-to prompts and insert them in one click.</div>'}
-    <div style="margin-top:10px;display:grid;gap:6px">
-      <input id="snip-title" placeholder="Title" style="background:#101216;color:#d7dce2;border:1px solid #2b2f36;border-radius:6px;padding:6px 8px">
-      <textarea id="snip-text" placeholder="Prompt text…" style="height:70px;background:#101216;border:1px solid #2b2f36;border-radius:6px;padding:6px 8px"></textarea>
-      <button id="snip-add">Save snippet</button>
+    <div class="sec">Saved prompts · click to insert</div>
+    ${snips.map((s, i) => `<div class="snippet" data-i="${i}" title="Insert into the chat box"><span class="del" data-del="${i}" title="Delete">✕</span><b>${esc(s.title)}</b><span>${esc(s.text.slice(0, 200))}</span></div>`).join('') || `<div class="empty" style="padding:22px 10px">${IC.list}<b>No saved prompts</b><span>Save prompts you reuse, then drop them into the chat in one click.</span></div>`}
+    <div class="sec">New prompt</div>
+    <div style="display:grid;gap:6px">
+      <input id="snip-title" class="field" placeholder="Title">
+      <textarea id="snip-text" placeholder="Prompt text…" style="height:80px"></textarea>
+      <div><button class="btn primary" id="snip-add">Save prompt</button></div>
     </div>`;
   bodyEl.querySelectorAll('.snippet').forEach(el => el.addEventListener('click', (e) => {
     if (e.target.dataset.del != null) {
@@ -728,7 +899,7 @@ function buildDock() {
   ipcRenderer.invoke('aria:get-settings').then((s) => { dockRoot.getElementById('dv').textContent = 'v' + s.version; }).catch(() => {});
   placeDock();
 }
-function placeDock() { if (dockHost) dockHost.style.right = state.open ? '390px' : '18px'; }
+function placeDock() { if (dockHost) dockHost.style.right = state.open ? (state.width + 18) + 'px' : '18px'; }
 function updateDock() {
   const show = dockEnabled && dockWanted && !document.getElementById('aria-welcome-host');
   if (show) buildDock();

@@ -9,6 +9,10 @@ const fs = require('fs');
 
 const HOME_URL = 'https://muse.ai';
 const ICON = path.join(__dirname, 'assets', 'icon.png');
+// Windows picks the right size out of a multi-size .ico, so the taskbar, Alt+Tab
+// and tray icons stay crisp; the PNG is kept for notifications and the pages.
+const WIN_ICON = process.platform === 'win32' ? path.join(__dirname, 'assets', 'icon.ico') : ICON;
+if (process.platform === 'win32') app.setAppUserModelId('ai.muse.aria-desktop');
 // Present as regular Chrome on Windows so Google/Meta sign-in flows
 // don't reject the embedded browser as a disallowed user agent.
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -25,7 +29,9 @@ let settingsWin = null;
 const settingsFile = () => path.join(app.getPath('userData'), 'wrapper-settings.json');
 const DEFAULTS = { startWithWindows: false, floatingButton: false, keepAwake: false,
   alwaysOnTop: false, closeToTray: true, notifyTurnDone: true, autoUpdateCheck: true,
-  startHidden: false, notifyDownloads: true, zoomLevel: 0, accent: '#b8f5d0', reduceMotion: false, showDock: true };
+  startHidden: false, notifyDownloads: true, zoomLevel: 0, accent: '#b8f5d0', reduceMotion: false, showDock: true,
+  globalHotkeys: true, spellcheck: true, hardwareAcceleration: true, miniWidth: 440,
+  floatSize: 'medium', inspectorWidth: 400, hideTelemetry: true, confirmQuit: false };
 let settings = { ...DEFAULTS };
 function loadSettings() {
   try {
@@ -46,6 +52,13 @@ function applySetting(key, value) {
   const live = win && !win.isDestroyed();
   if (key === 'alwaysOnTop' && live) win.setAlwaysOnTop(value, 'floating');
   if (key === 'zoomLevel' && live) win.webContents.setZoomLevel(value);
+  if (key === 'globalHotkeys') registerShortcuts();
+  if (key === 'spellcheck') session.fromPartition('persist:aria').setSpellCheckerEnabled(!!value);
+  if (key === 'floatSize' && floatWin && !floatWin.isDestroyed()) { toggleFloatButton(); toggleFloatButton(); }
+  if (key === 'miniWidth' && mini && live) {
+    const { workArea } = screen.getDisplayMatching(win.getBounds());
+    win.setBounds({ x: workArea.x + workArea.width - value, y: workArea.y, width: value, height: workArea.height });
+  }
   broadcastSettings();
   return settings;
 }
@@ -57,13 +70,16 @@ function broadcastSettings() {
   }
   if (tray) buildTrayMenu();
 }
-const SETTING_TYPES = { zoomLevel: 'number', accent: 'string' };
+const SETTING_TYPES = { zoomLevel: 'number', accent: 'string', miniWidth: 'number', floatSize: 'string', inspectorWidth: 'number' };
 function validSetting(key, value) {
   if (!(key in DEFAULTS)) return false;
   const type = SETTING_TYPES[key] || 'boolean';
   if (typeof value !== type) return false;
   if (key === 'zoomLevel') return value >= -3 && value <= 3;
   if (key === 'accent') return /^#[0-9a-f]{6}$/i.test(value);
+  if (key === 'miniWidth') return value >= 340 && value <= 720;
+  if (key === 'inspectorWidth') return value >= 340 && value <= 560;
+  if (key === 'floatSize') return ['small', 'medium', 'large'].includes(value);
   return true;
 }
 
@@ -78,7 +94,7 @@ function openSettings(section) {
   }
   settingsWin = new BrowserWindow({
     width: 820, height: 600, minWidth: 640, minHeight: 460,
-    title: 'Aria Settings', icon: ICON, frame: false, show: false,
+    title: 'Aria Settings', icon: WIN_ICON, frame: false, show: false,
     backgroundColor: '#0f1115', autoHideMenuBar: true,
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true,
       preload: path.join(__dirname, 'preload-settings.js') },
@@ -128,7 +144,8 @@ function toggleMini() {
     prevBounds = win.getBounds();
     const { workArea } = screen.getDisplayMatching(prevBounds);
     win.setAlwaysOnTop(true, 'floating');
-    win.setBounds({ x: workArea.x + workArea.width - 440, y: workArea.y, width: 440, height: workArea.height });
+    const w = settings.miniWidth || 440;
+    win.setBounds({ x: workArea.x + workArea.width - w, y: workArea.y, width: w, height: workArea.height });
     mini = true;
   } else {
     win.setAlwaysOnTop(!!settings.alwaysOnTop, 'floating');
@@ -166,7 +183,7 @@ function toggleQuickChat() {
     quickWin = new BrowserWindow({
       width: 440, height: 600,
       x: workArea.x + workArea.width - 460, y: workArea.y + 20,
-      title: 'Aria Quick Chat', icon: ICON, autoHideMenuBar: true,
+      title: 'Aria Quick Chat', icon: WIN_ICON, autoHideMenuBar: true,
       alwaysOnTop: true, skipTaskbar: true, backgroundColor: '#111111',
       webPreferences: { partition: 'persist:aria', contextIsolation: true,
         nodeIntegration: false, sandbox: true, preload: path.join(__dirname, 'preload.js') },
@@ -183,42 +200,77 @@ function toggleQuickChat() {
   else { quickWin.show(); quickWin.focus(); }
 }
 
-// Floating button: stays on screen, click reopens Aria, drop files on it.
+// Floating button: stays on screen; click reopens Aria, drag to move,
+// right-click for a menu, drop files on it to share them.
+const FLOAT_SIZES = { small: 44, medium: 56, large: 68 };
+const floatStateFile = () => path.join(app.getPath('userData'), 'float-state.json');
+let floatDrag = null;
+function floatStart(size) {
+  const pad = 10, box = size + pad * 2;
+  const { workArea } = screen.getPrimaryDisplay();
+  let pos = null;
+  try { pos = JSON.parse(fs.readFileSync(floatStateFile(), 'utf8')); } catch {}
+  const fits = pos && screen.getAllDisplays().some(({ workArea: w }) =>
+    pos.x >= w.x - box / 2 && pos.y >= w.y - box / 2 && pos.x <= w.x + w.width - box / 2 && pos.y <= w.y + w.height - box / 2);
+  return fits ? { x: pos.x, y: pos.y, box, pad }
+    : { x: workArea.x + workArea.width - box - 12, y: workArea.y + workArea.height - box - 12, box, pad };
+}
 function toggleFloatButton() {
   if (floatWin && !floatWin.isDestroyed()) { floatWin.close(); floatWin = null; return; }
-  const { workArea } = screen.getPrimaryDisplay();
+  const size = FLOAT_SIZES[settings.floatSize] || 56;
+  const { x, y, box, pad } = floatStart(size);
   floatWin = new BrowserWindow({
-    width: 60, height: 60,
-    x: workArea.x + workArea.width - 76, y: workArea.y + workArea.height - 76,
+    width: box, height: box, x, y,
     frame: false, transparent: true, alwaysOnTop: true, skipTaskbar: true,
-    resizable: false, hasShadow: false,
+    resizable: false, hasShadow: false, focusable: true, title: 'Aria button',
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true,
       preload: path.join(__dirname, 'preload-float.js') },
   });
+  const fw = floatWin;
+  fw.on('closed', () => { if (floatWin === fw) floatWin = null; });
   // Inline the icon: a data: page can't load file:// images.
   const iconUrl = 'data:image/png;base64,' + fs.readFileSync(ICON).toString('base64');
   const accent = settings.accent || '#b8f5d0';
+  const r = Math.round(size * 0.29);
   floatWin.loadURL('data:text/html,' + encodeURIComponent(`<!doctype html><html><head><style>
-    html,body{margin:0;height:100%;background:transparent;overflow:hidden}
-    body{-webkit-app-region:drag;cursor:pointer;display:grid;place-items:center}
-    .f{position:relative;width:52px;height:52px;animation:pop .5s cubic-bezier(.34,1.56,.64,1) both}
-    .f img{width:52px;height:52px;display:block;filter:drop-shadow(0 5px 10px rgba(0,0,0,.45));transition:transform .25s cubic-bezier(.22,1,.36,1)}
-    .ring{position:absolute;inset:-3px;border-radius:18px;border:2px solid var(--a);opacity:0;pointer-events:none}
+    html,body{margin:0;height:100%;background:transparent;overflow:hidden;user-select:none}
+    body{display:grid;place-items:center}
+    .f{position:relative;width:${size}px;height:${size}px;cursor:pointer;touch-action:none;animation:pop .5s cubic-bezier(.34,1.56,.64,1) both}
+    .f img{width:${size}px;height:${size}px;display:block;pointer-events:none;filter:drop-shadow(0 4px 8px rgba(0,0,0,.45));transition:transform .25s cubic-bezier(.22,1,.36,1),filter .25s}
+    .f:hover img{transform:scale(1.07);filter:drop-shadow(0 6px 12px rgba(0,0,0,.5))}
+    .ring{position:absolute;inset:-4px;border-radius:${r + 4}px;border:2px solid var(--a);opacity:0;pointer-events:none}
     .idle .ring{animation:glow 3.6s ease-in-out infinite}
-    .over .ring{opacity:1;animation:none;transform:scale(1.04);transition:opacity .15s ease,transform .2s ease}
-    .over img{transform:scale(1.06)}
-    .press img{transform:scale(.92);transition-duration:.08s}
+    .f:hover .ring{opacity:.55;animation:none;transition:opacity .2s}
+    .over .ring{opacity:1;animation:none;transform:scale(1.05);transition:opacity .15s ease,transform .2s ease}
+    .over img{transform:scale(1.1)}
+    .press img{transform:scale(.9);transition-duration:.08s}
+    .drag{cursor:grabbing}.drag img{transform:scale(1.04)}
     .dropped .ring{animation:ping .6s cubic-bezier(.22,1,.36,1)}
+    .clicked img{animation:tap .35s cubic-bezier(.34,1.56,.64,1)}
     @keyframes pop{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:none}}
-    @keyframes glow{0%,100%{opacity:0;transform:scale(.96)}50%{opacity:.45;transform:scale(1.02)}}
-    @keyframes ping{from{opacity:1;transform:scale(1)}to{opacity:0;transform:scale(1.25)}}
+    @keyframes glow{0%,100%{opacity:0;transform:scale(.96)}50%{opacity:.4;transform:scale(1.02)}}
+    @keyframes ping{from{opacity:1;transform:scale(1)}to{opacity:0;transform:scale(1.3)}}
+    @keyframes tap{0%{transform:scale(.9)}100%{transform:scale(1)}}
     .rm *{animation:none!important;transition:none!important}
     @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
-  </style></head><body title="Aria — click to open, drop files to share" style="--a:${accent}">
-  <div class="f idle${settings.reduceMotion ? ' rm' : ''}" id="f"><img src="${iconUrl}" draggable="false"><div class="ring"></div></div>
+  </style></head><body title="Aria: click to open, drag to move, right-click for more, drop files to share" style="--a:${accent}">
+  <div class="f idle${settings.reduceMotion ? ' rm' : ''}" id="f"><img src="${iconUrl}" alt=""><div class="ring"></div></div>
   </body></html>`));
   floatWin.setAlwaysOnTop(true, 'screen-saver');
 }
+function floatSender(e) { return floatWin && !floatWin.isDestroyed() && e.sender === floatWin.webContents; }
+function floatMenu() {
+  Menu.buildFromTemplate([
+    { label: 'Open Aria', click: showWin },
+    { label: 'Quick chat', click: toggleQuickChat },
+    { label: 'Screenshot to chat', click: screenshotToChat },
+    { type: 'separator' },
+    { label: 'Aria Settings…', click: () => openSettings('window') },
+    { label: 'Reset position', click: () => { try { fs.unlinkSync(floatStateFile()); } catch {} toggleFloatButton(); toggleFloatButton(); } },
+    { label: 'Hide floating button', click: () => applySetting('floatingButton', false) },
+  ]).popup({ window: floatWin });
+}
+
 
 // Self-update check against GitHub Releases (Mac app parity).
 function fetchLatestRelease() {
@@ -294,7 +346,7 @@ let pendingMaximize = false;
 function showSplash() {
   splashWin = new BrowserWindow({
     width: 300, height: 290, frame: false, transparent: true, resizable: false, movable: true,
-    skipTaskbar: true, show: false, center: true, icon: ICON, title: 'Aria',
+    skipTaskbar: true, show: false, center: true, icon: WIN_ICON, title: 'Aria',
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   splashWin.loadFile(path.join(__dirname, 'splash.html'));
@@ -349,7 +401,7 @@ function createWindow() {
     x: s.x, y: s.y,
     minWidth: 380, minHeight: 500,
     title: 'Aria',
-    icon: ICON,
+    icon: WIN_ICON,
     autoHideMenuBar: true,
     backgroundColor: '#111111',
     show: false, // revealMain() shows it once the page is ready
@@ -449,9 +501,17 @@ function createWindow() {
   win.on('move', saveState);
 }
 
+async function quitApp() {
+  if (settings.confirmQuit) {
+    const { response } = await dialog.showMessageBox({ type: 'question', buttons: ['Quit', 'Cancel'], defaultId: 0, cancelId: 1,
+      title: 'Aria', message: 'Quit Aria?', detail: 'Global shortcuts and notifications stop until you open it again.', icon: ICON });
+    if (response !== 0) return;
+  }
+  quitting = true; app.quit();
+}
+
 function createTray() {
-  const img = nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 });
-  tray = new Tray(img);
+  tray = new Tray(process.platform === 'win32' ? WIN_ICON : nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));
   tray.setToolTip('Aria — Ctrl+Shift+A');
   buildTrayMenu();
   tray.on('click', toggleWindow);
@@ -478,15 +538,37 @@ function buildTrayMenu() {
       click: (item) => applySetting('startWithWindows', item.checked),
     },
     { type: 'separator' },
-    { label: 'Quit Aria', click: () => { quitting = true; app.quit(); } },
+    { label: 'Quit Aria', click: quitApp },
   ]);
   tray.setContextMenu(menu);
+}
+
+// Global shortcuts (can be switched off in Aria Settings when they clash with other apps).
+function registerShortcuts() {
+  globalShortcut.unregisterAll();
+  if (!settings.globalHotkeys) return;
+  globalShortcut.register('Control+Shift+A', toggleWindow);
+  globalShortcut.register('Control+Shift+S', screenshotToChat);
+  globalShortcut.register('Control+Shift+M', toggleMini);
+  globalShortcut.register('Control+Shift+T', () => { showWin(); win.webContents.send('aria:toggle-inspector'); });
+  globalShortcut.register('Control+Shift+K', () => { showWin(); win.webContents.send('aria:palette'); });
+  if (!globalShortcut.register('Alt+Space', toggleQuickChat)) {
+    globalShortcut.register('Control+Alt+Space', toggleQuickChat);
+  }
+  globalShortcut.register('Control+Shift+P', () => { if (win) win.setAlwaysOnTop(!win.isAlwaysOnTop(), 'floating'); });
+  globalShortcut.register('Control+Shift+Q', () => {
+    const text = clipboard.readText();
+    showWin();
+    if (text) setTimeout(() => win.webContents.send('aria:insert-text', text), 250);
+  });
 }
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', showWin);
+  loadSettings();
+  if (!settings.hardwareAcceleration) app.disableHardwareAcceleration();
   app.whenReady().then(() => {
     const ses = session.fromPartition('persist:aria');
     ses.setUserAgent(UA);
@@ -527,7 +609,7 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle('aria:get-settings', () => ({ ...settings, version: app.getVersion() }));
     // Only our own windows may change settings.
     const ours = (e) => [win, quickWin, settingsWin].some((w) => w && !w.isDestroyed() && e.sender === w.webContents);
-    ipcMain.handle('aria:set-setting', (e, key, value) => (ours(e) && validSetting(key, value)) ? applySetting(key, value) : settings);
+    ipcMain.handle('aria:set-setting', (e, key, value) => (ours(e) && validSetting(key, value)) ? { ...applySetting(key, value), version: app.getVersion() } : { ...settings, version: app.getVersion() });
     ipcMain.on('aria:open-settings', (e, section) => ours(e) && openSettings(typeof section === 'string' ? section : undefined));
     // Actions from the settings window only.
     ipcMain.handle('aria:settings-action', async (e, action) => {
@@ -537,6 +619,9 @@ if (!app.requestSingleInstanceLock()) {
         case 'close': settingsWin.close(); break;
         case 'open-data-folder': shell.openPath(app.getPath('userData')); break;
         case 'show-aria': showWin(); break;
+        case 'clear-cache': await hardReload(); break;
+        case 'float-reset': try { fs.unlinkSync(floatStateFile()); } catch {} if (floatWin && !floatWin.isDestroyed()) { toggleFloatButton(); toggleFloatButton(); } break;
+        case 'relaunch': quitting = true; app.relaunch(); app.exit(0); break;
         case 'inspector': if (win && !win.isDestroyed()) { showWin(); win.webContents.send('aria:toggle-inspector'); } break;
         case 'welcome': if (win && !win.isDestroyed()) { showWin(); win.webContents.send('aria:welcome'); } break;
         case 'reset':
@@ -546,8 +631,25 @@ if (!app.requestSingleInstanceLock()) {
       return { ...settings, version: app.getVersion() };
     });
     ipcMain.on('aria:open-url', (_e, url) => { if (typeof url === 'string' && /^https:\/\/github\.com\//.test(url)) shell.openExternal(url); });
-    ipcMain.on('aria:float-click', showWin);
-    ipcMain.on('aria:float-drop', (_e, paths) => {
+    ipcMain.on('aria:float-click', (e) => { if (floatSender(e)) showWin(); });
+    ipcMain.on('aria:float-menu', (e) => { if (floatSender(e)) floatMenu(); });
+    ipcMain.on('aria:float-drag-start', (e, x, y) => {
+      if (!floatSender(e) || typeof x !== 'number' || typeof y !== 'number') return;
+      const [wx, wy] = floatWin.getPosition();
+      floatDrag = { sx: x, sy: y, wx, wy };
+    });
+    ipcMain.on('aria:float-drag', (e, x, y) => {
+      if (!floatSender(e) || !floatDrag || typeof x !== 'number' || typeof y !== 'number') return;
+      floatWin.setPosition(Math.round(floatDrag.wx + x - floatDrag.sx), Math.round(floatDrag.wy + y - floatDrag.sy));
+    });
+    ipcMain.on('aria:float-drag-end', (e) => {
+      if (!floatSender(e) || !floatDrag) return;
+      floatDrag = null;
+      const [x, y] = floatWin.getPosition();
+      try { fs.writeFileSync(floatStateFile(), JSON.stringify({ x, y })); } catch {}
+    });
+    ipcMain.on('aria:float-drop', (e, paths) => {
+      if (!floatSender(e) || !Array.isArray(paths)) return;
       showWin();
       setTimeout(() => win.webContents.send('aria:insert-text', paths.join('\n')), 300);
     });
@@ -582,28 +684,15 @@ ipcMain.on('aria:turn-done', (_e, secs) => {
       });
       if (!canceled && filePath) fs.writeFileSync(filePath, md);
     });
-    loadSettings();
+    ses.setSpellCheckerEnabled(!!settings.spellcheck);
     if (!settings.startHidden) showSplash();
     createWindow();
     createTray();
     if (settings.floatingButton) toggleFloatButton();
     if (settings.keepAwake) awakeId = powerSaveBlocker.start('prevent-display-sleep');
     if (settings.alwaysOnTop) win.setAlwaysOnTop(true, 'floating');
-    globalShortcut.register('Control+Shift+A', toggleWindow);
-    globalShortcut.register('Control+Shift+S', screenshotToChat);
-    globalShortcut.register('Control+Shift+M', toggleMini);
-    globalShortcut.register('Control+Shift+T', () => { showWin(); win.webContents.send('aria:toggle-inspector'); });
-    globalShortcut.register('Control+Shift+K', () => { showWin(); win.webContents.send('aria:palette'); });
-    if (!globalShortcut.register('Alt+Space', toggleQuickChat)) {
-      globalShortcut.register('Control+Alt+Space', toggleQuickChat);
-    }
+    registerShortcuts();
     if (settings.autoUpdateCheck) setTimeout(() => checkForUpdates(false), 15000);
-    globalShortcut.register('Control+Shift+P', () => { if (win) win.setAlwaysOnTop(!win.isAlwaysOnTop(), 'floating'); });
-    globalShortcut.register('Control+Shift+Q', () => {
-      const text = clipboard.readText();
-      showWin();
-      if (text) setTimeout(() => win.webContents.send('aria:insert-text', text), 250);
-    });
     app.on('activate', () => { if (!win) createWindow(); else showWin(); });
   });
   app.on('before-quit', () => { quitting = true; });
