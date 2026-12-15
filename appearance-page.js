@@ -1,0 +1,724 @@
+// Appearance, page side. Runs inside the Muse page (session preload) and
+// restyles it: background layer, glass panels, chat colours and fonts, typing
+// animations, a reply sound, and a watcher that re-finds Muse's page parts
+// when Muse changes its layout. Muse's own nodes are never edited, only given
+// data-aria-* marker attributes; animations play on Aria's own copy of a reply.
+const { ipcRenderer } = require('electron');
+
+(() => {
+  if (location.protocol !== 'https:' || !/(^|\.)(muse\.ai|meta\.ai)$/.test(location.hostname)) return;
+
+  const EASE = 'cubic-bezier(.2,.8,.2,1)';
+  // Where each part of Muse's page is, as of build 17ad0f4 (Dec 2026).
+  const PRIMARY = {
+    column: '[data-hatch-chat-column]',
+    message: '[data-message-item]',
+    assistant: '[data-message-role="assistant"]',
+    user: '[data-message-role="user"]',
+    reply: '[data-hatch-markdown-streaming]',
+    bubble: '.hatch-chat-groupable-bubble',
+    composer: '[data-hatch-composer-chrome]',
+    dock: '[data-hatch-dock-surface]',
+  };
+  const HOOKS = Object.keys(PRIMARY);
+  const SEL = { ...PRIMARY };
+  const status = {};
+  const FONT_STACK = {
+    'Inter': '"Inter", "Segoe UI", system-ui, sans-serif',
+    'Space Grotesk': '"Space Grotesk", "Inter", "Segoe UI", system-ui, sans-serif',
+    'Segoe UI': '"Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif',
+    'Georgia': 'Georgia, "Times New Roman", serif',
+    'system-ui': 'system-ui, sans-serif',
+    'Cascadia Code': '"Cascadia Code", "Cascadia Mono", Consolas, ui-monospace, monospace',
+    'Consolas': 'Consolas, "Cascadia Mono", ui-monospace, monospace',
+  };
+  const DUR = [700, 520, 380, 260, 170];
+  const TYPE_RATE = [28, 42, 62, 90, 135];
+
+  let A = null; // appearance state from the main process
+  let reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let base = { color: 'rgb(24, 24, 25)', rgb: [24, 24, 25] };
+  let panelRgb = [31, 31, 32];
+  let styleEl = null;
+  let fontsLoaded = false;
+
+  const $$ = (s, r = document) => { try { return [...r.querySelectorAll(s)]; } catch { return []; } };
+  const exists = (s) => { try { return !!document.querySelector(s); } catch { return false; } };
+  const parseRgb = (c) => { const m = String(c).match(/rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?/); return m ? [+m[1], +m[2], +m[3], m[4] == null ? 1 : +m[4]] : null; };
+  const near = (a, b, d = 4) => a && b && Math.abs(a[0] - b[0]) <= d && Math.abs(a[1] - b[1]) <= d && Math.abs(a[2] - b[2]) <= d;
+  const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const mix = (h, w, t) => { const a = hexRgb(h), b = hexRgb(w); return '#' + a.map((v, i) => Math.round(v + (b[i] - v) * t).toString(16).padStart(2, '0')).join(''); };
+  const lum = (h) => { const [r, g, b] = hexRgb(h).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const motionOff = () => reduceMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const bgOn = () => A && A.bg.type !== 'none' && !(A.bg.type === 'image' && !A.bg.image) && !(A.bg.type === 'video' && !A.bg.video) && !(A.bg.type === 'slides' && !A.bg.slides.length);
+
+  // ---------------------------------------------------------------- colours
+  function captureBase() {
+    if (styleEl) styleEl.disabled = true;
+    const c = getComputedStyle(document.body || document.documentElement).backgroundColor;
+    const rgb = parseRgb(c);
+    if (rgb && rgb[3] > 0.5) base = { color: `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`, rgb };
+    const bub = document.querySelector(SEL.bubble);
+    const pr = bub && parseRgb(getComputedStyle(bub).backgroundColor);
+    if (pr && pr[3] > 0.5 && !bub.closest(SEL.user)) panelRgb = pr.slice(0, 3);
+    if (styleEl) styleEl.disabled = false;
+  }
+
+  // ---------------------------------------------------------------- fonts
+  async function ensureFonts() {
+    if (fontsLoaded || !A) return;
+    const need = ['Inter', 'Space Grotesk', 'Cascadia Code'];
+    if (!need.includes(A.chat.font) && !need.includes(A.chat.codeFont)) return;
+    fontsLoaded = true;
+    const faces = await ipcRenderer.invoke('aria:appearance-fonts');
+    const css = (faces || []).map((f) => `@font-face{font-family:"${f.family}";font-weight:${f.weight};font-style:normal;font-display:swap;src:url(data:font/woff2;base64,${f.data}) format("woff2")}`).join('\n');
+    const el = document.createElement('style');
+    el.id = 'aria-fonts';
+    el.textContent = css;
+    document.documentElement.appendChild(el);
+  }
+
+  // ---------------------------------------------------------------- page CSS
+  function buildCss() {
+    if (!A) return '';
+    const s = SEL, out = [];
+    const bg = A.bg, chat = A.chat;
+    out.push(`[data-aria-hidden]{opacity:0 !important}
+[data-aria-twin]{position:absolute !important;margin:0 !important;pointer-events:none !important;box-sizing:border-box}
+[data-aria-twin] .aw{animation-duration:var(--aria-dur,380ms);animation-timing-function:${EASE};animation-fill-mode:both}
+[data-aria-twin].aria-fx-fade .aw{position:relative;animation-name:aria-fade}
+[data-aria-twin].aria-fx-blur .aw{animation-name:aria-blur}
+[data-aria-twin].aria-fx-glow .aw{animation-name:aria-glow;animation-duration:calc(var(--aria-dur,380ms) * 2.4)}
+[data-aria-twin].aria-fx-type .aw{position:relative;animation-name:aria-show;animation-duration:1ms;animation-timing-function:linear}
+[data-aria-twin].aria-fx-type .aw::after{content:"";position:absolute;right:-2px;top:.15em;bottom:.1em;width:2px;border-radius:1px;background:var(--aria-glow);opacity:0;animation:aria-blip var(--aria-step,30ms) steps(1) 1;animation-delay:inherit}
+[data-aria-twin] .aria-caret{position:relative}
+[data-aria-twin] .aria-caret::after{content:"";position:absolute;right:-4px;top:.15em;bottom:.1em;width:2px;border-radius:1px;background:var(--aria-glow);animation:aria-blink 1.05s steps(1) infinite;animation-delay:var(--aria-cd,0ms)}
+@keyframes aria-fade{from{opacity:0;top:.45em}to{opacity:1;top:0}}
+@keyframes aria-blur{from{opacity:0;filter:blur(.28em)}to{opacity:1;filter:blur(0)}}
+@keyframes aria-glow{0%{opacity:0;color:var(--aria-glow);text-shadow:0 0 .7em var(--aria-glow)}22%{opacity:1;color:var(--aria-glow)}100%{text-shadow:0 0 0 transparent}}
+@keyframes aria-show{from{opacity:0}to{opacity:1}}
+@keyframes aria-blip{from{opacity:1}to{opacity:1}}
+@keyframes aria-blink{0%{opacity:1}50%{opacity:0}}`);
+    const glow = chat.accent || 'var(--hatch-accent, #b8f5d0)';
+    out.push(`:root{--aria-glow:${glow}}`);
+
+    if (chat.accent) {
+      const a = chat.accent, hover = mix(a, '#ffffff', 0.3);
+      out.push(`:root,.dark,.dark-elevated,.light{--hatch-accent:${a} !important;--color-hatch-accent:${a} !important;--hatch-accent-hover:${hover} !important;--hatch-accent-muted:${a} !important;--hatch-accent-bg:${a}1f !important;--hatch-accent-bg-solid:${a} !important;--hatch-accent-border:${a}40 !important;--hatch-accent-btn-bg:${a}26 !important;--hatch-accent-btn-bg-hover:${a}40 !important;--hatch-accent-btn-border:${a}59 !important;--hatch-accent-caret:${a} !important;--hatch-accent-gradient-start:${hover} !important;--hatch-accent-gradient-end:${a} !important}
+${s.message} a{color:${a} !important}
+${s.composer} textarea,${s.composer} [contenteditable]{caret-color:${a} !important}`);
+      if (chat.tint) {
+        const ink = lum(a) > 0.45 ? '#0b1510' : '#ffffff';
+        out.push(`${s.user} ${s.bubble}{background:${a} !important;color:${ink} !important}
+${s.user} ${s.bubble} *{color:inherit !important}`);
+      }
+    }
+    if (chat.font) {
+      const f = FONT_STACK[chat.font];
+      out.push(`${s.message},${s.message} :not(code):not(pre):not(pre *):not(kbd):not(svg):not(svg *),${s.composer},${s.composer} textarea,${s.composer} [contenteditable]{font-family:${f} !important}`);
+    }
+    if (chat.codeFont) out.push(`${s.message} :is(code,pre,pre *,kbd){font-family:${FONT_STACK[chat.codeFont]} !important}`);
+    if (chat.scale !== 100) out.push(`${s.message}{zoom:${chat.scale / 100}}`);
+    if (chat.width) out.push(`${s.column}{max-width:${chat.width}px !important}`);
+
+    if (bgOn()) {
+      const [r, g, b] = panelRgb, al = bg.panel / 100, pb = bg.panelBlur;
+      const glass = `background-color:rgba(${r},${g},${b},${al}) !important;backdrop-filter:blur(${pb}px) saturate(1.2) !important;-webkit-backdrop-filter:blur(${pb}px) saturate(1.2) !important`;
+      out.push(`html{background:${base.color} !important}
+body{background:transparent !important}
+[data-aria-clear]{background-color:transparent !important;background-image:none !important}
+:root,.dark,.dark-elevated,.light{--hatch-agent-bubble-bg:rgba(${r},${g},${b},${al}) !important}
+${s.message}:not(${s.user}) ${s.bubble}{${glass}}
+${s.composer}{${glass}}
+${s.dock}{${glass}}`);
+    }
+    return out.join('\n');
+  }
+  function applyCss() {
+    if (!styleEl || !styleEl.isConnected) {
+      styleEl = document.createElement('style');
+      styleEl.id = 'aria-appearance';
+      document.documentElement.appendChild(styleEl);
+    }
+    styleEl.textContent = buildCss();
+  }
+
+  // ---------------------------------------------------------------- background
+  let bgHost = null, bgRoot = null, slideTimer = null, slideIndex = 0;
+  const blobs = new Map(); // media id -> blob url
+  async function blobFor(id) {
+    if (blobs.has(id)) return blobs.get(id);
+    const r = await ipcRenderer.invoke('aria:appearance-media', id);
+    if (!r) return '';
+    const url = URL.createObjectURL(new Blob([r.bytes], { type: r.mime }));
+    blobs.set(id, url);
+    return url;
+  }
+  function releaseBlobs(keep) {
+    for (const [id, url] of blobs) if (!keep.has(id)) { URL.revokeObjectURL(url); blobs.delete(id); }
+  }
+  function gradientCss(name) {
+    const g = (A.gradients || {})[name] || ['#2f8a68', '#1d5470', '#0c1714'];
+    return `radial-gradient(120% 90% at 18% 20%, ${g[0]} 0%, transparent 62%), radial-gradient(110% 90% at 88% 85%, ${g[1]} 0%, transparent 60%), ${g[2]}`;
+  }
+  function ensureBgHost() {
+    if (bgHost && bgHost.isConnected) return;
+    bgHost = document.createElement('div');
+    bgHost.id = 'aria-background';
+    bgHost.style.cssText = 'position:fixed;inset:0;z-index:-1;pointer-events:none;contain:strict;';
+    bgRoot = bgHost.attachShadow({ mode: 'closed' });
+    bgRoot.innerHTML = `<style>
+      :host{all:initial}
+      .m{position:absolute;inset:0;background-position:center;background-repeat:no-repeat;transition:opacity 1.2s ${EASE}, filter .3s ${EASE};will-change:opacity}
+      .m.off{opacity:0}
+      video{position:absolute;inset:0;width:100%;height:100%;transition:filter .3s ${EASE}}
+      .dim{position:absolute;inset:0;transition:opacity .3s ${EASE}}
+      .drift{animation:drift 70s ease-in-out infinite alternate}
+      @keyframes drift{from{transform:scale(1.06) translate(-1.2%,-1%)}to{transform:scale(1.1) translate(1.2%,1%)}}
+    </style><div class="m" id="a"></div><div class="m off" id="b"></div><video id="v" muted loop playsinline hidden></video><div class="dim" id="dim"></div>`;
+    document.documentElement.appendChild(bgHost);
+  }
+  function placeLayer(el, fit, blur) {
+    const pad = blur * 2;
+    el.style.inset = `-${pad}px`;
+    el.style.filter = blur ? `blur(${blur}px)` : '';
+    el.style.backgroundSize = fit === 'fill' ? 'cover' : fit === 'fit' ? 'contain' : 'auto';
+    el.style.backgroundRepeat = fit === 'tile' ? 'repeat' : 'no-repeat';
+  }
+  let bgToken = 0;
+  async function applyBackground() {
+    const token = ++bgToken;
+    clearInterval(slideTimer);
+    if (!bgOn()) {
+      if (bgHost) bgHost.remove();
+      bgHost = null;
+      releaseBlobs(new Set());
+      clearLayers();
+      return;
+    }
+    ensureBgHost();
+    const bg = A.bg, a = bgRoot.getElementById('a'), b = bgRoot.getElementById('b'), v = bgRoot.getElementById('v'), dim = bgRoot.getElementById('dim');
+    const drift = bg.drift && !motionOff();
+    for (const el of [a, b, v]) { el.classList.toggle('drift', drift); placeLayer(el, bg.fit, bg.blur); }
+    dim.style.background = base.color;
+    dim.style.opacity = String(bg.dim / 100);
+    const keep = new Set();
+    if (bg.type === 'video') {
+      keep.add(bg.video);
+      const url = await blobFor(bg.video);
+      if (token !== bgToken) return;
+      a.style.backgroundImage = ''; b.style.backgroundImage = '';
+      v.hidden = false;
+      v.style.objectFit = bg.fit === 'fill' ? 'cover' : bg.fit === 'fit' ? 'contain' : 'none';
+      if (v.src !== url) { v.src = url; v.play().catch(() => {}); }
+    } else {
+      v.hidden = true; v.removeAttribute('src'); v.load();
+      if (bg.type === 'gradient') { a.style.background = gradientCss(bg.gradient); a.classList.remove('off'); b.classList.add('off'); placeLayer(a, 'fill', bg.blur); }
+      if (bg.type === 'image') {
+        keep.add(bg.image);
+        const url = await blobFor(bg.image);
+        if (token !== bgToken) return;
+        a.style.background = ''; placeLayer(a, bg.fit, bg.blur);
+        a.style.backgroundImage = `url("${url}")`; a.style.backgroundColor = base.color;
+        a.classList.remove('off'); b.classList.add('off');
+      }
+      if (bg.type === 'slides') {
+        bg.slides.forEach((id) => keep.add(id));
+        const urls = [];
+        for (const id of bg.slides) urls.push(await blobFor(id));
+        if (token !== bgToken) return;
+        let front = a, back = b;
+        const show = (i) => {
+          back.style.background = ''; placeLayer(back, bg.fit, bg.blur);
+          back.style.backgroundImage = `url("${urls[i % urls.length]}")`; back.style.backgroundColor = base.color;
+          back.classList.remove('off'); front.classList.add('off');
+          [front, back] = [back, front];
+        };
+        slideIndex = slideIndex % urls.length;
+        show(slideIndex);
+        if (urls.length > 1) slideTimer = setInterval(() => show(++slideIndex), bg.slideSecs * 1000);
+      }
+    }
+    releaseBlobs(keep);
+    scanLayers(true);
+  }
+
+  // Muse paints solid page-coloured layers over the whole window. With a
+  // background on, those get marked see-through. Found by colour, not by name,
+  // so it keeps working when Muse renames things.
+  let scanTimer = null, lastScan = 0;
+  function clearLayers() { for (const el of $$('[data-aria-clear]')) el.removeAttribute('data-aria-clear'); }
+  function scanLayers(force) {
+    if (!bgOn()) return;
+    const now = Date.now();
+    if (!force && now - lastScan < 2000) { clearTimeout(scanTimer); scanTimer = setTimeout(() => scanLayers(true), 2000 - (now - lastScan)); return; }
+    lastScan = now;
+    const area = innerWidth * innerHeight;
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT, {
+      acceptNode: (el) => {
+        if (el.id === 'aria-background' || el.matches?.(`${SEL.message}, svg, pre, video, img, canvas, iframe, [data-aria-twin]`)) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    });
+    let n = 0;
+    styleEl && (styleEl.disabled = true);
+    const hits = [];
+    for (let el = walker.nextNode(); el && n < 4000; el = walker.nextNode(), n++) {
+      const r = el.getBoundingClientRect();
+      if (r.width * r.height < area * 0.12) continue;
+      const cs = getComputedStyle(el);
+      const c = parseRgb(cs.backgroundColor);
+      const solid = c && c[3] > 0.6 && near(c, base.rgb);
+      const fade = cs.backgroundImage.includes('gradient') && cs.backgroundImage.includes(`rgb(${base.rgb[0]}, ${base.rgb[1]}, ${base.rgb[2]})`);
+      if (solid || fade) hits.push(el);
+    }
+    styleEl && (styleEl.disabled = false);
+    for (const el of hits) el.setAttribute('data-aria-clear', '');
+  }
+
+  // ---------------------------------------------------------------- watcher
+  // Selector from an element's stable traits (data-* names, readable classes).
+  function derive(el, maxCount) {
+    const tag = el.tagName.toLowerCase();
+    const attrs = [...el.attributes].filter((a) => a.name.startsWith('data-') && !/(id|key|impression|entry-point|pel-click|state|index|position|count)$/.test(a.name) && !a.name.startsWith('data-aria'));
+    const attrSel = attrs.slice(0, 2).map((a) => (a.value && a.value.length < 24 && !/\d{3}/.test(a.value) && !/[{"]/.test(a.value)) ? `[${a.name}="${a.value}"]` : `[${a.name}]`).join('');
+    const classes = (typeof el.className === 'string' ? el.className.split(/\s+/) : []).filter((c) => /^[a-z][a-z0-9-]{2,40}$/.test(c) && !/^(flex|grid|block|relative|absolute|hidden|w-|h-|p[xytblr]?-|m[xytblr]?-|gap-|text-|bg-|min-|max-|items-|justify-|rounded|overflow|z-|border|shadow|opacity|transition|duration|ease)/.test(c));
+    const tries = [];
+    if (attrSel) tries.push(tag + attrSel);
+    if (classes.length) tries.push(`${tag}.${classes.slice(0, 2).join('.')}`);
+    if (attrSel && classes.length) tries.push(`${tag}${attrSel}.${classes[0]}`);
+    for (const t of tries) {
+      const hits = $$(t);
+      if (hits.includes(el) && hits.length <= maxCount) return t;
+    }
+    return null;
+  }
+  const inputEl = () => { const all = $$('textarea, [contenteditable="true"]').filter((e) => e.offsetParent); return all[all.length - 1] || null; };
+  const HEUR = {
+    composer() {
+      let el = inputEl();
+      for (let i = 0; el && i < 9; i++, el = el.parentElement) {
+        const cs = getComputedStyle(el);
+        const c = parseRgb(cs.backgroundColor);
+        if (((c && c[3] > 0.2) || cs.backdropFilter !== 'none') && parseFloat(cs.borderTopLeftRadius) >= 12) return el;
+      }
+      return null;
+    },
+    column() {
+      // Walk up from the newest message first (the column holds the messages), then from the message box.
+      const msgs = $$(SEL.message);
+      for (let el of [msgs[msgs.length - 1], document.querySelector(SEL.composer) || inputEl()]) {
+        for (let i = 0; el && i < 12; i++, el = el.parentElement) {
+          const cs = getComputedStyle(el);
+          if (cs.maxWidth !== 'none' && el.offsetWidth < innerWidth * 0.95 && el.offsetWidth > 300) return el;
+        }
+      }
+      return null;
+    },
+    message() {
+      // A container whose children repeat the same shape and hold text, above the message box.
+      const comp = document.querySelector(SEL.composer) || inputEl();
+      const limit = comp ? comp.getBoundingClientRect().top + 40 : innerHeight;
+      let best = null, bestN = 1;
+      for (const box of $$('main div, body > div div')) {
+        if (box.childElementCount < 2 || box.childElementCount > 400) continue;
+        const kids = [...box.children];
+        const sig = (k) => k.tagName + '.' + (typeof k.className === 'string' ? k.className.split(/\s+/).slice(0, 2).join('.') : '');
+        const first = sig(kids[0]);
+        const same = kids.filter((k) => sig(k) === first && (k.textContent || '').trim().length > 0);
+        if (same.length > bestN && box.getBoundingClientRect().top < limit && box.offsetWidth > 280) { best = same; bestN = same.length; }
+        if (bestN > 30) break;
+      }
+      if (!best) return null;
+      best.forEach((k) => k.setAttribute('data-aria-msg', ''));
+      return best[best.length - 1];
+    },
+  };
+  // Mark who wrote each message by where it sits: right-aligned = you.
+  function tagRoles() {
+    for (const m of $$(SEL.message)) {
+      if (m.hasAttribute('data-aria-role')) continue;
+      const mr = m.getBoundingClientRect();
+      const textEl = [...m.querySelectorAll('p, span, div')].find((e) => e.childElementCount === 0 && (e.textContent || '').trim());
+      if (!textEl || !mr.width) continue;
+      const tr = textEl.getBoundingClientRect();
+      m.setAttribute('data-aria-role', (tr.left - mr.left) > mr.width * 0.25 ? 'user' : 'agent');
+    }
+  }
+  function tagBubbles() {
+    for (const m of $$(SEL.message)) {
+      if (m.querySelector('[data-aria-bubble]')) continue;
+      const b = [...m.querySelectorAll('div')].find((e) => { const cs = getComputedStyle(e); const c = parseRgb(cs.backgroundColor); return c && c[3] > 0.3 && parseFloat(cs.borderTopLeftRadius) >= 10; });
+      if (b) b.setAttribute('data-aria-bubble', '');
+    }
+  }
+
+  let lastHealth = '', relearnedTotal = 0, firstCheck = true;
+  const prevFeatures = {};
+  function check(reason) {
+    if (!A || !document.body) return;
+    const build = document.documentElement.getAttribute('data-hatch-build') || '';
+    const learned = (A.learned && A.learned.hooks) || {};
+    const newLearned = { ...learned };
+    let relearned = 0;
+    const onChat = !!inputEl();
+    for (const h of HOOKS) {
+      if (exists(PRIMARY[h])) { SEL[h] = PRIMARY[h]; status[h] = 'ok'; continue; }
+      if (learned[h] && exists(learned[h])) { SEL[h] = learned[h]; status[h] = 'adapted'; relearned++; continue; }
+      let el = null;
+      if (h === 'composer') el = HEUR.composer();
+      else if (h === 'column') el = HEUR.column();
+      else if (h === 'message') el = HEUR.message();
+      if (el) {
+        const d = derive(el, h === 'message' ? 500 : 6);
+        if (d) { SEL[h] = d; newLearned[h] = d; }
+        else if (h === 'message') SEL[h] = '[data-aria-msg]';
+        else { el.setAttribute(`data-aria-hook-${h}`, ''); SEL[h] = `[data-aria-hook-${h}]`; }
+        status[h] = 'adapted'; relearned++;
+        continue;
+      }
+      if (h === 'assistant' || h === 'user') {
+        if (exists(SEL.message)) { tagRoles(); SEL[h] = h === 'user' ? '[data-aria-role="user"]' : '[data-aria-role="agent"]'; status[h] = 'adapted'; relearned++; }
+        else status[h] = 'idle';
+        continue;
+      }
+      if (h === 'bubble') {
+        if (exists(SEL.message)) { tagBubbles(); SEL[h] = '[data-aria-bubble]'; status[h] = exists('[data-aria-bubble]') ? 'adapted' : 'paused'; if (status[h] === 'adapted') relearned++; }
+        else status[h] = 'idle';
+        continue;
+      }
+      if (h === 'reply') { status[h] = replyLearned ? 'adapted' : (exists(SEL.message) ? 'idle' : 'idle'); if (replyLearned) SEL.reply = replyLearned; continue; }
+      status[h] = (onChat && (h === 'composer' || h === 'column')) ? 'paused' : 'idle';
+    }
+    if (status.reply === 'idle' && typingPaused) status.reply = 'paused';
+    const f = (...hs) => (hs.some((h) => status[h] === 'paused') ? 'paused' : hs.some((h) => status[h] === 'adapted') ? 'adapted' : hs.every((h) => status[h] === 'idle') ? 'idle' : 'ok');
+    const features = { background: 'ok', bubbles: f('bubble', 'user'), replyText: f('reply'), messageBox: f('composer'), chatColumn: f('column') };
+    relearnedTotal = relearned;
+    applyCss();
+    const report = { build, hooks: { ...status }, features, relearned };
+    const key = JSON.stringify(report);
+    const learnedChanged = JSON.stringify(newLearned) !== JSON.stringify(learned);
+    if (key !== lastHealth || learnedChanged || reason === 'manual') {
+      lastHealth = key;
+      ipcRenderer.send('aria:appearance-health', { ...report, learned: newLearned });
+    }
+    // A small note when Muse changed something since last time.
+    if (A.watch.notify && !firstCheck) {
+      const changed = Object.entries(features).filter(([k, v]) => (v === 'adapted' || v === 'paused') && prevFeatures[k] && prevFeatures[k] !== v);
+      if (changed.length) note(changed.some(([, v]) => v === 'paused') ? 'Muse changed its page. Aria paused a style it couldn’t match.' : 'Muse changed its page. Aria found its way again.');
+    }
+    if (firstCheck && A.watch.notify && A.health && A.health.build && build && A.health.build !== build) {
+      const bad = Object.values(features).some((v) => v === 'paused');
+      if (relearned || bad) note(bad ? 'Muse updated. Aria paused a style it couldn’t match.' : 'Muse updated. Aria re-learned its page.');
+    }
+    Object.assign(prevFeatures, features);
+    firstCheck = false;
+  }
+
+  // ---------------------------------------------------------------- note (toast)
+  let noteHost = null, noteTimer = null;
+  function note(text) {
+    if (!noteHost || !noteHost.isConnected) {
+      noteHost = document.createElement('div');
+      noteHost.id = 'aria-note';
+      const sr = noteHost.attachShadow({ mode: 'open' });
+      sr.innerHTML = `<style>
+        .n{position:fixed;left:50%;bottom:96px;transform:translate(-50%,8px);opacity:0;z-index:2147483600;display:flex;align-items:center;gap:10px;
+          background:#171c22;color:#e8ecef;border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:9px 12px 9px 14px;
+          font:500 13px/1.4 "Inter","Segoe UI",system-ui,sans-serif;transition:opacity .22s ${EASE},transform .22s ${EASE};pointer-events:none}
+        .n.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+        i{width:6px;height:6px;border-radius:50%;background:#ffd479;flex:none}
+        button{border:0;background:none;color:#b8f5d0;font:600 12.5px inherit;font-family:inherit;cursor:pointer;padding:2px 4px;border-radius:6px}
+        button:focus-visible{outline:2px solid #b8f5d0;outline-offset:2px}
+      </style><div class="n" role="status"><i></i><span></span><button type="button">Details</button></div>`;
+      sr.querySelector('button').addEventListener('click', () => ipcRenderer.send('aria:open-settings', 'appearance/compat'));
+      document.documentElement.appendChild(noteHost);
+    }
+    const n = noteHost.shadowRoot.querySelector('.n');
+    n.querySelector('span').textContent = text;
+    requestAnimationFrame(() => n.classList.add('on'));
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(() => n.classList.remove('on'), 6000);
+  }
+
+  // ---------------------------------------------------------------- sound
+  let audio = null;
+  function playSound(kind, volume) {
+    if (!kind || kind === 'off' || !volume) return;
+    try {
+      audio = audio || new AudioContext();
+      if (audio.state === 'suspended') audio.resume();
+      const t = audio.currentTime, out = audio.createGain();
+      out.gain.value = (volume / 100) * 0.5;
+      out.connect(audio.destination);
+      const tone = (freq, start, len, peak, type = 'sine', to) => {
+        const o = audio.createOscillator(), g = audio.createGain();
+        o.type = type; o.frequency.setValueAtTime(freq, t + start);
+        if (to) o.frequency.exponentialRampToValueAtTime(to, t + start + len * 0.6);
+        g.gain.setValueAtTime(0.0001, t + start);
+        g.gain.exponentialRampToValueAtTime(peak, t + start + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + start + len);
+        o.connect(g); g.connect(out); o.start(t + start); o.stop(t + start + len + 0.05);
+      };
+      if (kind === 'chime') { tone(880, 0, 0.9, 0.5); tone(1318.5, 0.09, 1.1, 0.4); }
+      if (kind === 'pop') tone(620, 0, 0.16, 0.7, 'sine', 180);
+      if (kind === 'bell') { tone(660, 0, 2.2, 0.5); tone(1320, 0, 1.4, 0.18); tone(1980, 0, 0.9, 0.08); }
+    } catch {}
+  }
+
+  // ---------------------------------------------------------------- typing
+  // Each new reply gets a "twin": Aria's own copy, laid exactly over Muse's
+  // (which is made invisible but keeps its place). New words animate in the
+  // twin; when Muse is done and the last word has settled, the twin goes and
+  // Muse's own text is shown again.
+  const tracked = new Map();
+  let replyLearned = '', typingPaused = false;
+  const growth = new Map(); // element -> last time its text grew (fallback detection)
+
+  const typingOn = () => A && A.typing.style !== 'muse' && !motionOff();
+  function settleMs() { const d = DUR[A.typing.speed - 1]; return A.typing.style === 'glow' ? d * 2.4 : A.typing.style === 'type' ? 60 : d; }
+
+  function activeReplies(now) {
+    if (SEL.reply === PRIMARY.reply) return $$('[data-hatch-markdown-streaming="true"]');
+    const out = [];
+    for (const [el, g] of growth) { if (!el.isConnected || now - g.t > 30000) growth.delete(el); else if (g.n >= 3 && now - g.t < 1600) out.push(el); }
+    return out;
+  }
+  function strip(root) {
+    const all = [root, ...root.querySelectorAll('*')];
+    for (const el of all) {
+      for (const a of [...el.attributes]) if (a.name.startsWith('data-') || a.name === 'id' || a.name === 'role' || a.name === 'aria-live') el.removeAttribute(a.name);
+    }
+  }
+  function textNodes(root) {
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const out = [];
+    for (let n = w.nextNode(); n; n = w.nextNode()) out.push(n);
+    return out;
+  }
+  function startTrack(body, now) {
+    const st = { body, twin: null, text: '', times: [], tail: now, endAt: 0, ended: false, fails: 0, typing: typingOn(), style: A.typing.style };
+    // Text already there when we first see it counts as settled, unless the reply just began.
+    const t0 = body.textContent || '';
+    st.text = t0;
+    st.times = new Array(t0.length).fill(t0.length < 200 ? now : now - 10000);
+    tracked.set(body, st);
+    return st;
+  }
+  function addTimes(st, text, now) {
+    let p = 0;
+    const old = st.text;
+    const lim = Math.min(old.length, text.length);
+    while (p < lim && old.charCodeAt(p) === text.charCodeAt(p)) p++;
+    st.times.length = p;
+    const add = text.length - p;
+    if (add <= 0) { st.text = text; return; }
+    if (st.style === 'type') {
+      const base = TYPE_RATE[A.typing.speed - 1];
+      const backlog = Math.max(0, (st.tail - now) / 1000);
+      const rate = Math.max(base, (add + backlog * base) / 2.5); // never fall more than ~2.5s behind
+      let t = Math.max(now, st.tail);
+      for (let i = p; i < text.length; i++) { t += (/\s/.test(text[i]) ? 0.4 : 1) * 1000 / rate; st.times[i] = t; }
+      st.tail = t;
+    } else {
+      const stagger = Math.min(45, DUR[A.typing.speed - 1] / 6);
+      let word = 0;
+      for (let i = p; i < text.length; i++) {
+        if (i > p && /\s/.test(text[i - 1]) && !/\s/.test(text[i])) word++;
+        st.times[i] = now + Math.min(word, 12) * stagger;
+      }
+      st.tail = st.times[text.length - 1];
+    }
+    st.text = text;
+  }
+  function render(st, now, streaming) {
+    const body = st.body;
+    const settle = settleMs();
+    const clone = body.cloneNode(true);
+    strip(clone);
+    const nodes = textNodes(clone);
+    let off = 0, lastUnit = null;
+    const isType = st.style === 'type';
+    for (const tn of nodes) {
+      const v = tn.nodeValue, len = v.length, start = off;
+      off += len;
+      if (!len) continue;
+      // Find the first char that is still animating.
+      let k = 0;
+      while (k < len && now - (st.times[start + k] ?? 0) > settle) k++;
+      if (k === len) continue;
+      const frag = document.createDocumentFragment();
+      if (k) frag.appendChild(document.createTextNode(v.slice(0, k)));
+      const rest = v.slice(k);
+      const units = isType ? [...rest] : rest.match(/\s+|\S+\s*/g) || [];
+      let pos = start + k;
+      for (const u of units) {
+        if (/^\s+$/.test(u) && !isType) { frag.appendChild(document.createTextNode(u)); pos += u.length; continue; }
+        const sp = document.createElement('span');
+        sp.className = 'aw';
+        sp.textContent = u;
+        sp.style.animationDelay = Math.round((st.times[pos] ?? now) - now) + 'ms';
+        frag.appendChild(sp);
+        lastUnit = sp;
+        pos += u.length;
+      }
+      tn.replaceWith(frag);
+    }
+    if (A.typing.caret && streaming) {
+      if (!lastUnit) {
+        const lt = textNodes(clone).filter((n) => n.nodeValue.trim()).pop();
+        if (lt) { const sp = document.createElement('span'); sp.textContent = lt.nodeValue.slice(-1); lt.nodeValue = lt.nodeValue.slice(0, -1); lt.after(sp); lastUnit = sp; }
+      }
+      if (lastUnit) { lastUnit.classList.add('aria-caret'); lastUnit.style.setProperty('--aria-cd', Math.max(0, Math.round((st.tail - now))) + 'ms'); }
+    }
+    if (!st.twin) {
+      st.twin = document.createElement(body.tagName);
+      st.twin.setAttribute('data-aria-twin', '');
+      st.twin.setAttribute('aria-hidden', 'true');
+      body.after(st.twin);
+      body.setAttribute('data-aria-hidden', '');
+    }
+    const tw = st.twin;
+    tw.className = (typeof body.className === 'string' ? body.className : '') + ' aria-fx-' + st.style;
+    tw.style.setProperty('--aria-dur', DUR[A.typing.speed - 1] + 'ms');
+    tw.style.setProperty('--aria-step', Math.round(1000 / TYPE_RATE[A.typing.speed - 1] * 1.6) + 'ms');
+    tw.replaceChildren(...clone.childNodes);
+    tw.style.left = body.offsetLeft + 'px';
+    tw.style.top = body.offsetTop + 'px';
+    tw.style.width = body.offsetWidth + 'px';
+    // If the copy doesn't line up with Muse's text, stop animating this reply.
+    if (Math.abs(tw.offsetHeight - body.offsetHeight) > 6) { if (++st.fails >= 3) finish(st); } else st.fails = 0;
+  }
+  function finish(st) {
+    if (st.twin) st.twin.remove();
+    st.twin = null;
+    st.body.removeAttribute('data-aria-hidden');
+    tracked.delete(st.body);
+  }
+  let frameQueued = false, settleTimer = null;
+  function frame() {
+    frameQueued = false;
+    if (!A) return;
+    const now = performance.now();
+    const active = activeReplies(now);
+    for (const body of active) if (!tracked.has(body)) startTrack(body, now);
+    for (const st of [...tracked.values()]) {
+      try {
+        if (!st.body.isConnected) { finish(st); continue; }
+        const streaming = active.includes(st.body);
+        const text = st.body.textContent || '';
+        const changed = text !== st.text;
+        if (changed) addTimes(st, text, now);
+        if (!streaming && !st.ended) {
+          st.ended = true;
+          st.endAt = Math.max(now, st.tail) + settleMs() + 80;
+          playSound(A.typing.sound, A.typing.volume);
+        }
+        if (st.typing) {
+          if (changed || !st.twin || (st.ended && !st.finalRendered)) { render(st, now, !st.ended); if (st.ended) st.finalRendered = true; }
+          else if (st.twin) { st.twin.style.left = st.body.offsetLeft + 'px'; st.twin.style.top = st.body.offsetTop + 'px'; st.twin.style.width = st.body.offsetWidth + 'px'; }
+        }
+        if (st.ended && now >= st.endAt) finish(st);
+      } catch { finish(st); }
+    }
+    if (tracked.size) { clearTimeout(settleTimer); settleTimer = setTimeout(queueFrame, 120); }
+  }
+  function queueFrame() { if (!frameQueued) { frameQueued = true; requestAnimationFrame(frame); } }
+
+  // Fallback when Muse's "still writing" flag is gone: find where reply text grows.
+  const blockTags = new Set(['P', 'UL', 'OL', 'LI', 'PRE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'TABLE', 'HR', 'DIV', 'SPAN', 'STRONG', 'EM', 'CODE', 'A']);
+  function replyRootFor(node) {
+    let el = node.nodeType === 3 ? node.parentElement : node;
+    const msg = el && el.closest(SEL.message);
+    if (!msg) return null;
+    for (let i = 0; el && el.parentElement && el.parentElement !== msg && i < 10; i++) {
+      const p = el.parentElement;
+      if ([...p.children].some((c) => !blockTags.has(c.tagName) || c.querySelector('button'))) break;
+      el = p;
+    }
+    return el;
+  }
+
+  // ---------------------------------------------------------------- wiring
+  let checkTimer = null, lastUrl = location.href, fallbackChecked = false, fallbackOn = false;
+  function scheduleCheck(ms = 600) { clearTimeout(checkTimer); checkTimer = setTimeout(() => check('auto'), ms); }
+
+  function onMutations(muts) {
+    let shell = false, grew = false;
+    const now = performance.now();
+    for (const m of muts) {
+      const t = m.target.nodeType === 3 ? m.target.parentElement : m.target;
+      if (!t || t.closest?.('[data-aria-twin], #aria-background, #aria-note')) continue;
+      if (m.type === 'characterData' || (m.type === 'childList' && m.addedNodes.length)) {
+        if (!fallbackChecked) { fallbackChecked = true; fallbackOn = !exists(PRIMARY.reply) && exists(SEL.message); }
+        if (fallbackOn) {
+          const root = replyRootFor(m.target);
+          if (root && !root.closest(SEL.user)) {
+            const g = growth.get(root) || { n: 0, t: 0 };
+            if (now - g.t > 60) g.n++; // separate bursts, not one paste
+            g.t = now; growth.set(root, g);
+            if (g.n >= 3 && !replyLearned) {
+              replyLearned = derive(root, 500) || '';
+              if (!replyLearned) { root.setAttribute('data-aria-reply', ''); replyLearned = '[data-aria-reply]'; }
+              SEL.reply = replyLearned; status.reply = 'adapted';
+            }
+          }
+        }
+        grew = true;
+      }
+      if (m.type === 'childList' && !t.closest?.(SEL.message)) shell = true;
+      if (m.type === 'attributes' && m.attributeName === 'data-hatch-markdown-streaming') grew = true;
+    }
+    if (grew) { queueFrame(); fallbackChecked = false; }
+    if (shell) { scanLayers(false); if (SEL.user.includes('data-aria-role')) tagRoles(); if (SEL.bubble === '[data-aria-bubble]') tagBubbles(); }
+    if (location.href !== lastUrl) { lastUrl = location.href; scheduleCheck(800); scanLayers(true); }
+  }
+
+  function apply() {
+    if (!A || !document.body) return;
+    ensureFonts().then(applyCss);
+    applyCss();
+    applyBackground();
+    // Typing style changed mid-reply: let current twins finish normally.
+  }
+
+  async function start() {
+    captureBase();
+    const [appearance, settings] = await Promise.all([
+      ipcRenderer.invoke('aria:appearance-get'),
+      ipcRenderer.invoke('aria:get-settings').catch(() => null),
+    ]);
+    if (!appearance) return;
+    A = appearance;
+    reduceMotion = !!(settings && settings.reduceMotion);
+    check('start');
+    apply();
+    new MutationObserver(onMutations).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['data-hatch-markdown-streaming'] });
+    new MutationObserver(() => { captureBase(); check('build'); apply(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-hatch-build', 'class'] });
+    // Muse hydrates in stages; look again once things settle, then now and then.
+    setTimeout(() => check('settle'), 2500);
+    setTimeout(() => check('settle'), 8000);
+    setInterval(() => check('interval'), 60000);
+    addEventListener('resize', () => scanLayers(false));
+    // Audio needs a user gesture before it can play.
+    const unlock = () => { try { audio = audio || new AudioContext(); audio.resume(); } catch {} };
+    addEventListener('pointerdown', unlock, { once: true, capture: true });
+    addEventListener('keydown', unlock, { once: true, capture: true });
+  }
+
+  ipcRenderer.on('aria:appearance-changed', (_e, s) => {
+    const fontChange = A && (A.chat.font !== s.chat.font || A.chat.codeFont !== s.chat.codeFont);
+    A = s;
+    if (fontChange) ensureFonts().then(applyCss);
+    captureBase();
+    apply();
+  });
+  ipcRenderer.on('aria:settings-changed', (_e, s) => {
+    const rm = !!(s && s.reduceMotion);
+    if (rm !== reduceMotion) { reduceMotion = rm; apply(); }
+  });
+  ipcRenderer.on('aria:appearance-recheck', () => { lastHealth = ''; check('manual'); scanLayers(true); });
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
+  else start();
+})();

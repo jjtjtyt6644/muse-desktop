@@ -2,151 +2,278 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; font-src 'self'">
 <title>Aria Settings</title>
 <style>
+  @font-face { font-family: 'Inter'; font-weight: 400; src: url(assets/fonts/inter-latin-400-normal.woff2) format('woff2'); }
+  @font-face { font-family: 'Inter'; font-weight: 500; src: url(assets/fonts/inter-latin-500-normal.woff2) format('woff2'); }
+  @font-face { font-family: 'Inter'; font-weight: 600; src: url(assets/fonts/inter-latin-600-normal.woff2) format('woff2'); }
+  @font-face { font-family: 'Space Grotesk'; font-weight: 500; src: url(assets/fonts/space-grotesk-latin-500-normal.woff2) format('woff2'); }
+  @font-face { font-family: 'Space Grotesk'; font-weight: 600; src: url(assets/fonts/space-grotesk-latin-600-normal.woff2) format('woff2'); }
+  @font-face { font-family: 'Cascadia Code'; font-weight: 400; src: url(assets/fonts/cascadia-code-latin-400-normal.woff2) format('woff2'); }
+
   :root {
-    --accent: #b8f5d0; --bg: #0f1115; --side: #12151a; --card: #161a20; --line: rgba(255,255,255,.07);
-    --text: #e8ebef; --dim: #9aa3af; --faint: #7a8391;
-    --ease: cubic-bezier(.22,1,.36,1); --spring: cubic-bezier(.34,1.56,.64,1);
+    --bg: #0b0e11; --surface: #12161b; --surface-2: #171c22; --surface-3: #1d232a;
+    --border: rgba(255,255,255,.08); --border-2: rgba(255,255,255,.14);
+    --text: #e8ecef; --muted: #9aa4ad; --faint: #6f7a84;
+    --accent: #b8f5d0; --accent-ink: #0b1510;
+    --good: #7ee2a8; --warn: #ffd479; --bad: #ff9a9a;
+    --radius: 10px; --ease: cubic-bezier(.2,.8,.2,1);
+    --ui: 'Inter', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+    --head: 'Space Grotesk', 'Inter', 'Segoe UI', system-ui, sans-serif;
+    --mono: 'Cascadia Code', 'Cascadia Mono', ui-monospace, Consolas, monospace;
   }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
-    font: 13.5px/1.5 -apple-system, 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; overflow: hidden; user-select: none; }
-  button { font: inherit; color: inherit; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13.5px/1.55 var(--ui); overflow: hidden; user-select: none; -webkit-font-smoothing: antialiased; }
+  button, select, input { font: inherit; color: inherit; }
+  [hidden] { display: none !important; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; } ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #262c34; border-radius: 10px; border: 3px solid var(--bg); } ::-webkit-scrollbar-thumb:hover { background: #313843; }
 
-  /* Window enters gently */
-  .app { display: grid; grid-template-rows: 40px 1fr; height: 100%; animation: appIn .45s var(--ease) both; }
-  @keyframes appIn { from { opacity: 0; transform: scale(.985); } to { opacity: 1; transform: none; } }
+  .app { display: grid; grid-template-rows: 40px 1fr; height: 100%; animation: enter .28s var(--ease) both; }
+  @keyframes enter { from { opacity: 0; } to { opacity: 1; } }
 
-  /* Custom title bar */
-  .titlebar { -webkit-app-region: drag; display: flex; align-items: center; gap: 10px; padding-left: 14px;
-    border-bottom: 1px solid var(--line); background: var(--side); }
-  .titlebar img { width: 18px; height: 18px; }
+  /* Title bar */
+  .titlebar { -webkit-app-region: drag; display: flex; align-items: center; gap: 10px; padding-left: 14px; border-bottom: 1px solid var(--border); background: var(--surface); }
+  .titlebar img { width: 16px; height: 16px; }
   .titlebar .name { font-weight: 600; font-size: 12.5px; }
-  .titlebar .ver { color: var(--faint); font-size: 12px; }
+  .titlebar .ver { color: var(--faint); font: 11.5px var(--mono); }
   .titlebar .sp { flex: 1; }
-  .wbtn { -webkit-app-region: no-drag; width: 46px; height: 40px; border: 0; background: transparent; color: var(--dim);
-    display: grid; place-items: center; cursor: pointer; transition: background .15s, color .15s; }
-  .wbtn:hover { background: rgba(255,255,255,.07); color: var(--text); }
-  .wbtn.close:hover { background: #e81123; color: #fff; }
+  .wbtn { -webkit-app-region: no-drag; width: 46px; height: 40px; border: 0; background: transparent; color: var(--muted); display: grid; place-items: center; cursor: pointer; transition: background .16s var(--ease), color .16s var(--ease); }
+  .wbtn:hover { background: rgba(255,255,255,.06); color: var(--text); }
+  .wbtn.close:hover { background: #c42b1c; color: #fff; }
   .wbtn svg { width: 10px; height: 10px; }
 
-  .main { display: grid; grid-template-columns: 212px 1fr; min-height: 0; }
+  .main { display: grid; grid-template-columns: 208px 1fr; min-height: 0; }
 
-  /* Sidebar with a sliding active pill */
-  nav { background: var(--side); border-right: 1px solid var(--line); padding: 14px 10px; position: relative; }
-  .navlabel { color: var(--faint); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; padding: 4px 12px 8px; }
-  .pill { position: absolute; top: 0; left: 10px; right: 10px; height: 36px; border-radius: 9px; background: rgba(255,255,255,.06);
-    transition: transform .35s var(--ease); pointer-events: none; }
-  .pill::before { content: ''; position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px; border-radius: 3px; background: var(--accent);
-    transition: background .3s; }
-  .nav { position: relative; display: flex; align-items: center; gap: 11px; width: 100%; height: 36px; margin-bottom: 2px; padding: 0 12px;
-    border: 0; border-radius: 9px; background: transparent; color: var(--dim); cursor: pointer; text-align: left; transition: color .2s; }
+  /* Sidebar */
+  nav { background: var(--surface); border-right: 1px solid var(--border); padding: 12px 10px; position: relative; }
+  .navlabel { color: var(--faint); font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; padding: 6px 12px 8px; }
+  .pill { position: absolute; top: 0; left: 10px; right: 10px; height: 34px; border-radius: 8px; background: var(--surface-3); transition: transform .26s var(--ease); pointer-events: none; }
+  .pill::before { content: ''; position: absolute; left: 0; top: 10px; bottom: 10px; width: 2px; border-radius: 2px; background: var(--accent); }
+  .nav { position: relative; display: flex; align-items: center; gap: 11px; width: 100%; height: 34px; margin-bottom: 2px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; text-align: left; font-weight: 500; transition: color .16s var(--ease); }
   .nav:hover { color: var(--text); }
-  .nav.on { color: var(--text); font-weight: 600; }
-  .nav svg { width: 16px; height: 16px; flex: none; transition: transform .3s var(--spring); }
-  .nav:hover svg { transform: scale(1.12); }
+  .nav.on { color: var(--text); }
+  .nav svg { width: 16px; height: 16px; flex: none; }
   .nav.on svg { color: var(--accent); }
 
   /* Content */
-  .content { overflow-y: auto; padding: 26px 34px 40px; scroll-behavior: smooth; }
-  section { display: none; }
+  .content { overflow-y: auto; padding: 26px 32px 48px; scrollbar-gutter: stable; }
+  section { display: none; max-width: 860px; }
   section.on { display: block; }
-  section.on > * { animation: rise .42s var(--ease) both; }
-  section.on > *:nth-child(2) { animation-delay: .04s; } section.on > *:nth-child(3) { animation-delay: .08s; }
-  section.on > *:nth-child(4) { animation-delay: .12s; } section.on > *:nth-child(n+5) { animation-delay: .16s; }
-  @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
-  h1 { font-size: 22px; font-weight: 700; letter-spacing: -.02em; margin: 0 0 4px; }
-  .sub { color: var(--dim); margin: 0 0 22px; }
-  .group { background: var(--card); border: 1px solid var(--line); border-radius: 14px; margin-bottom: 16px; overflow: hidden; }
-  .group h2 { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); margin: 0; padding: 14px 18px 4px; }
-  .item { display: flex; align-items: center; gap: 16px; padding: 13px 18px; transition: background .2s; }
-  .item + .item, .hero + .item { border-top: 1px solid var(--line); }
-  .item:hover { background: rgba(255,255,255,.018); }
+  section.on > .reveal { animation: rise .26s var(--ease) both; }
+  section.on > .reveal:nth-of-type(2) { animation-delay: .04s; } section.on > .reveal:nth-of-type(3) { animation-delay: .08s; } section.on > .reveal:nth-of-type(n+4) { animation-delay: .12s; }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  h1 { font: 600 21px/1.25 var(--head); letter-spacing: -.01em; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+
+  .group { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 14px; }
+  .group-h { display: flex; align-items: center; gap: 8px; padding: 12px 16px 2px 18px; min-height: 40px; }
+  .group-h h2 { flex: 1; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); margin: 0; }
+  .item { display: flex; align-items: center; gap: 16px; padding: 12px 18px; min-height: 56px; }
+  .item + .item { border-top: 1px solid var(--border); }
   .item .txt { flex: 1; min-width: 0; }
   .item b { display: block; font-weight: 600; }
-  .item span.d { color: var(--dim); font-size: 12.5px; }
+  .item .d { display: block; color: var(--muted); font-size: 12.5px; }
+  .ctl { display: flex; align-items: center; gap: 8px; justify-content: flex-end; min-width: 0; }
 
-  /* Toggle switch with a springy knob */
+  /* Switch */
   .sw { position: relative; width: 40px; height: 22px; flex: none; cursor: pointer; }
-  .sw input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
-  .sw .tr { position: absolute; inset: 0; border-radius: 22px; background: #2a2f37; border: 1px solid rgba(255,255,255,.08);
-    transition: background .25s var(--ease), border-color .25s; }
-  .sw .kn { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #cfd5dc;
-    box-shadow: 0 1px 3px rgba(0,0,0,.4); transition: transform .35s var(--spring), background .25s, width .2s var(--ease); }
+  .sw input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; z-index: 1; }
+  .sw .tr { position: absolute; inset: 0; border-radius: 22px; background: var(--surface-3); border: 1px solid var(--border-2); transition: background .22s var(--ease), border-color .22s var(--ease); }
+  .sw .kn { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #aab3bc; transition: transform .22s var(--ease), background .22s var(--ease); }
   .sw input:checked ~ .tr { background: var(--accent); border-color: transparent; }
-  .sw input:checked ~ .kn { transform: translateX(18px); background: #0d1512; }
-  .sw:active .kn { width: 20px; }
-  .sw input:checked:active ~ .kn { transform: translateX(14px); }
-  .sw input:focus-visible ~ .tr { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
-
-  /* Accent swatches */
-  .swatches { display: flex; gap: 10px; }
-  .swatch { width: 28px; height: 28px; border-radius: 50%; border: 0; cursor: pointer; position: relative;
-    transition: transform .3s var(--spring), box-shadow .25s; }
-  .swatch:hover { transform: scale(1.12); }
-  .swatch.on { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px currentColor; }
-  .swatch svg { position: absolute; inset: 7px; color: #0d1512; opacity: 0; transform: scale(.4); transition: opacity .2s, transform .35s var(--spring); }
-  .swatch.on svg { opacity: 1; transform: none; }
-
-  /* Zoom stepper */
-  ::-webkit-scrollbar { width: 10px; } ::-webkit-scrollbar-track { background: transparent; }
-  ::-webkit-scrollbar-thumb { background: #2a3038; border-radius: 99px; border: 3px solid transparent; background-clip: padding-box; }
-  ::-webkit-scrollbar-thumb:hover { background-color: #3a414b; }
-  [hidden] { display: none !important; }
-  .pick { background: #0f1216; color: var(--text); border: 1px solid var(--line); border-radius: 9px; padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer; outline: none; }
-  .pick:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
-  .seg { display: flex; align-items: center; background: #0f1216; border: 1px solid var(--line); border-radius: 10px; padding: 3px; }
-  .seg button { width: 30px; height: 26px; border: 0; border-radius: 7px; background: transparent; cursor: pointer; color: var(--dim); font-size: 16px;
-    transition: background .15s, color .15s, transform .15s var(--ease); }
-  .seg button:hover { background: rgba(255,255,255,.07); color: var(--text); }
-  .seg button:active { transform: scale(.9); }
-  .seg output { min-width: 58px; text-align: center; font-variant-numeric: tabular-nums; font-weight: 600; }
-  .seg output.tick { animation: tick .3s var(--ease); }
-  @keyframes tick { 0% { transform: translateY(0); } 40% { transform: translateY(-3px); opacity: .5; } 100% { transform: none; } }
+  .sw input:checked ~ .kn { transform: translateX(18px); background: var(--accent-ink); }
+  .sw input:focus-visible ~ .tr { outline: 2px solid var(--accent); outline-offset: 2px; }
 
   /* Buttons */
-  .btn { border: 1px solid rgba(255,255,255,.1); background: #20252d; border-radius: 9px; padding: 8px 15px; cursor: pointer; font-weight: 600;
-    transition: transform .2s var(--ease), background .2s, filter .2s; white-space: nowrap; }
-  .btn:hover { background: #272d36; transform: translateY(-1px); }
-  .btn:active { transform: scale(.97); transition-duration: .06s; }
-  .btn.primary { background: var(--accent); color: #0d1512; border-color: transparent; }
-  .btn.primary:hover { filter: brightness(1.07); }
-  .btn.danger { color: #ffb4b4; background: rgba(239,68,68,.12); border-color: rgba(239,68,68,.3); }
-  .btn.danger:hover { background: rgba(239,68,68,.2); }
-  .btn.busy { pointer-events: none; opacity: .75; }
-  .btn.busy::before { content: ''; display: inline-block; width: 11px; height: 11px; margin-right: 7px; vertical-align: -1px;
-    border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  .row-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn { height: 32px; border: 1px solid var(--border-2); background: var(--surface-2); border-radius: 8px; padding: 0 13px; cursor: pointer; font-weight: 600; font-size: 13px; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap;
+    transition: background .16s var(--ease), border-color .16s var(--ease), transform .16s var(--ease); }
+  .btn:hover { background: var(--surface-3); border-color: rgba(255,255,255,.2); }
+  .btn:active { transform: translateY(1px); }
+  .btn svg { width: 14px; height: 14px; }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+  .btn.primary:hover { filter: brightness(1.06); background: var(--accent); }
+  .btn.danger { color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, transparent); border-color: color-mix(in srgb, var(--bad) 30%, transparent); }
+  .btn.danger:hover { background: color-mix(in srgb, var(--bad) 16%, transparent); }
+  .btn.quiet { background: transparent; border-color: transparent; color: var(--muted); }
+  .btn.quiet:hover { background: var(--surface-2); color: var(--text); }
+  .btn.busy { pointer-events: none; opacity: .7; }
+  .row-btns { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 
-  /* Shortcuts */
-  kbd { display: inline-block; min-width: 22px; text-align: center; background: #20252d; border: 1px solid rgba(255,255,255,.1); border-bottom-width: 2px;
-    border-radius: 6px; padding: 1px 7px; font: 600 11.5px ui-monospace, 'Cascadia Code', Consolas, monospace; color: var(--accent); }
-  .keys kbd + kbd { margin-left: 4px; }
+  /* Select, inputs */
+  .pick { height: 32px; background: var(--surface-2); color: var(--text); border: 1px solid var(--border-2); border-radius: 8px; padding: 0 10px; font-size: 13px; cursor: pointer; min-width: 180px; }
+  .pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  input.pick[type=time] { min-width: 0; width: 132px; padding: 0 8px 0 10px; font-family: var(--mono); font-size: 12.5px; color-scheme: dark; }
+  input.pick[type=time]::-webkit-calendar-picker-indicator { margin-left: 4px; opacity: .6; cursor: pointer; }
+  input.pick[type=text] { cursor: text; }
+  .unit { margin-left: -6px; font: 12px var(--mono); color: var(--muted); }
+  .num { width: 56px; height: 28px; border-radius: 7px; border: 1px solid var(--border-2); background: var(--surface-2); text-align: right; padding: 0 8px; font: 12px var(--mono); font-variant-numeric: tabular-nums; color: var(--text); }
 
-  /* About hero */
-  .hero { display: flex; align-items: center; gap: 18px; padding: 22px; }
-  .hero .ic { position: relative; width: 64px; height: 64px; flex: none; }
-  .hero .ic img { width: 64px; height: 64px; filter: drop-shadow(0 10px 18px rgba(0,0,0,.5)); animation: float 4s ease-in-out infinite; }
-  .hero .ic::after { content: ''; position: absolute; inset: -4px; border-radius: 22px; border: 1.5px solid var(--accent); animation: halo 2.8s var(--ease) infinite; }
-  @keyframes float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
-  @keyframes halo { 0% { transform: scale(.9); opacity: .6; } 70%,100% { transform: scale(1.25); opacity: 0; } }
-  .hero b { font-size: 17px; }
-  .msg { min-height: 20px; margin-top: 10px; color: var(--dim); font-size: 12.5px; transition: opacity .3s; }
-  .msg .ok { color: #7ee2a8; } .msg .bad { color: #ff8f8f; } .msg .new { color: var(--accent); font-weight: 600; }
+  /* Segmented */
+  .seg { display: inline-flex; align-items: center; background: var(--bg); border: 1px solid var(--border); border-radius: 9px; padding: 3px; gap: 2px; }
+  .seg button { height: 26px; border: 0; border-radius: 6px; background: transparent; cursor: pointer; color: var(--muted); font-weight: 600; font-size: 12.5px; padding: 0 11px; transition: background .16s var(--ease), color .16s var(--ease); }
+  .seg button:hover { color: var(--text); }
+  .seg button.on { background: var(--surface-3); color: var(--text); box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); }
+  .seg output { min-width: 58px; text-align: center; font: 600 12.5px var(--mono); font-variant-numeric: tabular-nums; }
+  .seg.step button { width: 30px; padding: 0; font-size: 15px; }
 
-  /* "Saved" toast */
-  .toast { position: fixed; left: 50%; bottom: 20px; transform: translate(-50%, 20px); opacity: 0; pointer-events: none;
-    background: #20252d; border: 1px solid rgba(255,255,255,.1); border-radius: 999px; padding: 7px 14px 7px 11px; font-size: 12.5px;
-    display: flex; align-items: center; gap: 8px; box-shadow: 0 12px 30px rgba(0,0,0,.45); transition: transform .35s var(--spring), opacity .2s; }
-  .toast.show { transform: translate(-50%, 0); opacity: 1; }
-  .toast i { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+  /* Slider */
+  .slider { display: flex; align-items: center; gap: 12px; width: 300px; }
+  input[type=range] { -webkit-appearance: none; appearance: none; flex: 1; height: 4px; border-radius: 4px; cursor: pointer;
+    background: linear-gradient(var(--accent), var(--accent)) 0 / var(--fill, 50%) 100% no-repeat, var(--surface-3); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: var(--accent); border: 3px solid var(--surface); box-shadow: 0 0 0 1px var(--accent); }
+  input[type=range]:focus-visible { outline-offset: 6px; }
+  .val { font: 12px var(--mono); font-variant-numeric: tabular-nums; color: var(--muted); min-width: 52px; text-align: right; }
+
+  /* Swatches */
+  .swatches { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+  .swatch { width: 24px; height: 24px; border-radius: 50%; border: 0; cursor: pointer; position: relative; box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); transition: transform .16s var(--ease); flex: none; }
+  .swatch:hover { transform: translateY(-1px); }
+  .swatch.on { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
+  .swatch.none { background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border-2); }
+  .swatch.none::after { content: ''; position: absolute; left: 4px; right: 4px; top: 11px; height: 1.5px; background: var(--muted); transform: rotate(-45deg); }
+  .swatch.none.on { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
+  .swatch.custom { background: conic-gradient(from 90deg, #ff9a9a, #ffd479, #b8f5d0, #9fd8ff, #c9b8ff, #ff9a9a); overflow: hidden; }
+  .swatch.custom input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+
+  kbd { display: inline-block; min-width: 22px; text-align: center; background: var(--surface-2); border: 1px solid var(--border-2); border-bottom-width: 2px; border-radius: 6px; padding: 1px 7px; font: 11px var(--mono); color: var(--text); }
+  kbd + kbd { margin-left: 4px; }
+
+  /* About */
+  .hero { display: flex; align-items: center; gap: 16px; padding: 18px; }
+  .hero img { width: 48px; height: 48px; }
+  .hero b { font: 600 16px var(--head); }
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .msg { min-height: 20px; margin-top: 4px; color: var(--muted); font-size: 12.5px; }
+  .msg .ok { color: var(--good); } .msg .bad { color: var(--bad); } .msg .new { color: var(--accent); font-weight: 600; }
+
+  /* ---------- Appearance ---------- */
+  section[data-sec="appearance"] { max-width: none; }
+  .look-top { position: sticky; top: -26px; z-index: 5; background: var(--bg); margin: -26px -32px 0; padding: 26px 32px 0; }
+  .look-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
+  .look-head .t { flex: 1; }
+  .look-head .sub { margin: 0; }
+
+  /* Preview spans the full content width */
+  .pv { position: relative; height: 232px; margin: 0 -32px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); overflow: hidden; isolation: isolate; background: #181819; }
+  .pv-media { position: absolute; inset: 0; background-position: center; background-repeat: no-repeat; z-index: -3; transition: filter .25s var(--ease); }
+  .pv-media.drift { animation: drift 70s ease-in-out infinite alternate; }
+  @keyframes drift { from { transform: scale(1.06) translate(-1.2%, -1%); } to { transform: scale(1.1) translate(1.2%, 1%); } }
+  .pv video { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -3; }
+  .pv-dim { position: absolute; inset: 0; background: #181819; z-index: -2; transition: opacity .25s var(--ease); }
+  .pv-rail { position: absolute; left: 0; top: 0; bottom: 0; width: 56px; border-right: 1px solid rgba(255,255,255,.05); display: flex; flex-direction: column; align-items: center; gap: 12px; padding-top: 16px; }
+  .pv-rail i { width: 24px; height: 24px; border-radius: 8px; background: rgba(255,255,255,.07); }
+  .pv-rail i:first-child { background: rgba(255,255,255,.14); }
+  .pv-chat { position: absolute; left: 56px; right: 0; top: 0; bottom: 0; display: flex; flex-direction: column; justify-content: flex-end; padding: 14px 0 14px; }
+  .pv-col { width: var(--pv-width, 62%); margin: 0 auto; display: flex; flex-direction: column; gap: 9px; transition: width .25s var(--ease); font-size: calc(13px * var(--pv-scale, 1)); line-height: 1.55; color: #ececec; }
+  .pv-user { align-self: flex-end; max-width: 70%; padding: 7px 13px; border-radius: 18px; background: #2f2f31; }
+  .pv-agent { padding: 10px 14px; border-radius: 18px; min-height: 60px; background: var(--pv-panel, #1f1f20); }
+  .pv-glass .pv-agent, .pv-glass .pv-composer { backdrop-filter: blur(var(--pv-pblur, 14px)) saturate(1.2); }
+  .pv-composer { height: 38px; border-radius: 19px; background: var(--pv-panel2, rgba(56,56,56,.8)); display: flex; align-items: center; padding: 0 5px 0 15px; color: #8e8e93; font-size: 12.5px; }
+  .pv-composer .send { margin-left: auto; width: 28px; height: 28px; border-radius: 50%; background: var(--pv-accent, #fff); display: grid; place-items: center; color: #111; }
+  .pv-composer .send svg { width: 14px; height: 14px; }
+  .pv-agent a { color: var(--pv-accent, #4b93ff); text-decoration: none; }
+  .pv-label { position: absolute; right: 12px; top: 10px; font: 500 11px var(--ui); color: rgba(255,255,255,.55); letter-spacing: .02em; }
+  /* Preview typing styles (same as in Muse) */
+  .pv-agent .aw { animation-duration: var(--pv-dur, 380ms); animation-timing-function: var(--ease); animation-fill-mode: both; }
+  .fx-fade .aw { position: relative; animation-name: fade; }
+  .fx-blur .aw { animation-name: blurin; }
+  .fx-glow .aw { animation-name: glow; animation-duration: calc(var(--pv-dur, 380ms) * 2.4); }
+  .fx-type .aw, .fx-muse .aw { animation-name: show; animation-duration: 1ms; }
+  .caret { position: relative; }
+  .caret::after { content: ''; position: absolute; right: -4px; top: .15em; bottom: .1em; width: 2px; border-radius: 1px; background: var(--pv-accent, #b8f5d0); animation: blink 1.05s steps(1) infinite; }
+  @keyframes fade { from { opacity: 0; top: .45em; } to { opacity: 1; top: 0; } }
+  @keyframes blurin { from { opacity: 0; filter: blur(.28em); } to { opacity: 1; filter: blur(0); } }
+  @keyframes glow { 0% { opacity: 0; color: var(--pv-accent, #b8f5d0); text-shadow: 0 0 .7em var(--pv-accent, #b8f5d0); } 22% { opacity: 1; color: var(--pv-accent, #b8f5d0); } 100% { text-shadow: 0 0 0 transparent; } }
+  @keyframes show { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes blink { 0% { opacity: 1; } 50% { opacity: 0; } }
+
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); margin: 0 -32px 18px; padding: 0 24px; background: var(--bg); }
+  .tab { border: 0; background: transparent; color: var(--muted); padding: 11px 10px 12px; font-weight: 600; font-size: 13px; position: relative; cursor: pointer; transition: color .16s var(--ease); display: inline-flex; align-items: center; gap: 6px; }
+  .tab:hover { color: var(--text); }
+  .tab.on { color: var(--text); }
+  .tab.on::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--accent); }
+  .tab .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
+  .pane { display: none; max-width: 860px; }
+  .pane.on { display: block; }
+  .pane.on > * { animation: rise .24s var(--ease) both; }
+  .pane.on > *:nth-child(2) { animation-delay: .04s; } .pane.on > *:nth-child(n+3) { animation-delay: .08s; }
+
+  /* Theme cards */
+  .themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; padding: 8px 16px 16px; }
+  .theme { position: relative; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); padding: 0; overflow: hidden; text-align: left; cursor: pointer;
+    transition: border-color .16s var(--ease), transform .16s var(--ease); }
+  .theme:hover { border-color: var(--border-2); transform: translateY(-1px); }
+  .theme.on { border-color: var(--accent); }
+  .theme.on::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--accent); pointer-events: none; }
+  .theme .sw2 { height: 66px; position: relative; background: #181819 center / cover; }
+  .theme .sw2 i { position: absolute; right: 8px; bottom: 8px; width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 0 2px rgba(0,0,0,.35); }
+  .theme span.n { display: block; padding: 8px 10px 9px; font-weight: 600; font-size: 12.5px; }
+  .theme span.n small { display: block; font-weight: 400; color: var(--muted); font-size: 11.5px; }
+  .theme .del { position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; border-radius: 6px; border: 0; background: rgba(11,14,17,.75); color: var(--muted); display: grid; place-items: center; opacity: 0; transition: opacity .16s var(--ease); cursor: pointer; }
+  .theme .del svg { width: 12px; height: 12px; }
+  .theme:hover .del, .theme .del:focus-visible { opacity: 1; }
+  .theme .del.armed { opacity: 1; background: var(--bad); color: #1a0c0c; width: auto; padding: 0 8px; font-size: 11.5px; font-weight: 600; }
+  .namebar { display: flex; gap: 8px; align-items: center; padding: 0 16px 14px; }
+  .namebar input { flex: 1; }
+
+  .grads { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+  .grad { width: 64px; height: 40px; border-radius: 8px; border: 1px solid var(--border-2); cursor: pointer; transition: transform .16s var(--ease); }
+  .grad:hover { transform: translateY(-1px); }
+  .grad.on { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
+
+  .media { display: flex; align-items: center; gap: 14px; padding: 12px 18px; border-top: 1px solid var(--border); }
+  .media .th { width: 104px; height: 62px; border-radius: 8px; background: var(--surface-2) center / cover; border: 1px solid var(--border); flex: none; display: grid; place-items: center; color: var(--faint); }
+  .media .th svg { width: 20px; height: 20px; }
+  .media .txt { flex: 1; min-width: 0; }
+  .media .txt b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .media .txt span { color: var(--muted); font-size: 12px; }
+  .slides { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; padding: 12px 18px; border-top: 1px solid var(--border); }
+  .slide { position: relative; height: 60px; border-radius: 8px; background: var(--surface-2) center / cover; border: 1px solid var(--border); }
+  .slide button { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border-radius: 6px; border: 0; background: rgba(11,14,17,.8); color: var(--text); display: grid; place-items: center; cursor: pointer; opacity: 0; transition: opacity .16s var(--ease); }
+  .slide:hover button, .slide button:focus-visible { opacity: 1; }
+  .slide button svg { width: 11px; height: 11px; }
+  .slide.add { display: grid; place-items: center; border-style: dashed; border-color: var(--border-2); background: transparent; color: var(--muted); cursor: pointer; font-size: 12px; font-weight: 600; }
+  .slide.add:hover { color: var(--text); border-color: rgba(255,255,255,.24); }
+  .empty { color: var(--muted); font-size: 12.5px; padding: 0 18px 14px; }
+
+  /* Typing style cards */
+  .styles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; padding: 8px 16px 16px; }
+  .style { border: 1px solid var(--border); background: var(--surface-2); border-radius: var(--radius); padding: 10px 11px; text-align: left; cursor: pointer; transition: border-color .16s var(--ease), transform .16s var(--ease); min-width: 0; }
+  .style:hover { border-color: var(--border-2); transform: translateY(-1px); }
+  .style.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .style b { display: block; font-size: 12.5px; }
+  .style .demo { height: 20px; font-size: 12px; color: var(--muted); margin-top: 3px; white-space: nowrap; overflow: hidden; --pv-dur: 420ms; }
+
+  /* Compatibility */
+  .health { display: flex; align-items: center; gap: 14px; padding: 16px 18px; }
+  .health .ic { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; flex: none; }
+  .health .ic svg { width: 18px; height: 18px; }
+  .health .ic.ok { background: color-mix(in srgb, var(--good) 12%, transparent); color: var(--good); }
+  .health .ic.adapted { background: color-mix(in srgb, var(--warn) 12%, transparent); color: var(--warn); }
+  .health .ic.paused { background: color-mix(in srgb, var(--bad) 12%, transparent); color: var(--bad); }
+  .health .ic.idle { background: var(--surface-2); color: var(--muted); }
+  .health .txt { flex: 1; min-width: 0; }
+  .health b { font: 600 15px var(--head); display: block; }
+  .chip { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .chip.ok { background: color-mix(in srgb, var(--good) 12%, transparent); color: var(--good); }
+  .chip.adapted { background: color-mix(in srgb, var(--warn) 12%, transparent); color: var(--warn); }
+  .chip.paused { background: color-mix(in srgb, var(--bad) 12%, transparent); color: var(--bad); }
+  .chip.idle { background: var(--surface-2); color: var(--muted); }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; padding: 12px 18px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; }
+  .legend span { display: inline-flex; gap: 6px; align-items: center; }
+
+  /* Toast */
+  .toast { position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 10px); opacity: 0; pointer-events: none; display: flex; align-items: center; gap: 10px;
+    background: var(--surface-2); border: 1px solid var(--border-2); border-radius: 10px; padding: 8px 12px 8px 14px; font-size: 12.5px; transition: transform .22s var(--ease), opacity .22s var(--ease); z-index: 50; }
+  .toast.show { transform: translate(-50%, 0); opacity: 1; pointer-events: auto; }
+  .toast button { border: 0; background: none; color: var(--accent); font-weight: 600; cursor: pointer; padding: 2px 4px; border-radius: 6px; }
 
   .rm *, .rm *::before, .rm *::after { animation: none !important; transition: none !important; }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition-duration: .01ms !important; } }
-  ::-webkit-scrollbar { width: 10px; } ::-webkit-scrollbar-thumb { background: #262b33; border-radius: 10px; border: 3px solid var(--bg); }
+  @media (max-width: 900px) { .styles { grid-template-columns: repeat(3, 1fr); } .slider { width: 220px; } }
 </style>
 </head>
 <body>
@@ -155,104 +282,233 @@
     <img src="assets/icon.png" alt="">
     <span class="name">Aria Settings</span><span class="ver" id="ver"></span>
     <span class="sp"></span>
-    <button class="wbtn" data-act="minimize" title="Minimize"><svg viewBox="0 0 10 10"><path d="M0 5h10" stroke="currentColor"/></svg></button>
-    <button class="wbtn close" data-act="close" title="Close"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10" stroke="currentColor"/></svg></button>
+    <button class="wbtn" data-act="minimize" aria-label="Minimize"><svg viewBox="0 0 10 10"><path d="M0 5h10" stroke="currentColor"/></svg></button>
+    <button class="wbtn close" data-act="close" aria-label="Close"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10" stroke="currentColor"/></svg></button>
   </div>
   <div class="main">
-    <nav id="nav">
+    <nav id="nav" aria-label="Settings sections">
       <div class="navlabel">Aria Desktop</div>
       <div class="pill" id="pill"></div>
-      <button class="nav on" data-sec="general"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>General</button>
-      <button class="nav" data-sec="window"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/></svg>Window</button>
-      <button class="nav" data-sec="appearance"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r="1.5"/><circle cx="17.5" cy="10.5" r="1.5"/><circle cx="8.5" cy="7.5" r="1.5"/><circle cx="6.5" cy="12.5" r="1.5"/><path d="M12 2a10 10 0 0 0 0 20c.9 0 1.7-.8 1.7-1.7 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.8-1.7 1.7-1.7h2A5.6 5.6 0 0 0 22 11c0-5-4.5-9-10-9z"/></svg>Appearance</button>
-      <button class="nav" data-sec="notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>Notifications</button>
-      <button class="nav" data-sec="shortcuts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>Shortcuts</button>
-      <button class="nav" data-sec="about"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>Updates &amp; About</button>
+      <button class="nav on" data-sec="general"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>General</button>
+      <button class="nav" data-sec="window"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/></svg>Window</button>
+      <button class="nav" data-sec="appearance"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="m3 16 5-5 4 4 3-3 6 6"/><circle cx="15.5" cy="8.5" r="1.5"/></svg>Appearance</button>
+      <button class="nav" data-sec="notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>Notifications</button>
+      <button class="nav" data-sec="shortcuts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>Shortcuts</button>
+      <button class="nav" data-sec="about"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>Updates &amp; About</button>
     </nav>
 
     <div class="content" id="content">
       <section data-sec="general" class="on">
-        <h1>General</h1>
-        <p class="sub">How Aria Desktop starts and closes. These live on this PC only and never touch your Muse account.</p>
-        <div class="group">
-          <div class="item"><div class="txt"><b>Start with Windows</b><span class="d">Launch Aria when you sign in</span></div><label class="sw"><input type="checkbox" data-key="startWithWindows"><span class="tr"></span><span class="kn"></span></label></div>
-          <div class="item"><div class="txt"><b>Start hidden in the tray</b><span class="d">Open quietly; summon with Ctrl+Shift+A</span></div><label class="sw"><input type="checkbox" data-key="startHidden"><span class="tr"></span><span class="kn"></span></label></div>
-          <div class="item"><div class="txt"><b>Close to tray</b><span class="d">The close button hides Aria instead of quitting</span></div><label class="sw"><input type="checkbox" data-key="closeToTray"><span class="tr"></span><span class="kn"></span></label></div>
-          <div class="item"><div class="txt"><b>Keep screen awake</b><span class="d">Stop the display sleeping during long tasks</span></div><label class="sw"><input type="checkbox" data-key="keepAwake"><span class="tr"></span><span class="kn"></span></label></div>
-          <div class="item"><div class="txt"><b>Global shortcuts</b><span class="d">Ctrl+Shift+A and friends work from any app. Turn off if they clash</span></div><label class="sw"><input type="checkbox" data-key="globalHotkeys"><span class="tr"></span><span class="kn"></span></label></div>
-          <div class="item"><div class="txt"><b>Ask before quitting</b><span class="d">Confirm when you choose Quit from the tray</span></div><label class="sw"><input type="checkbox" data-key="confirmQuit"><span class="tr"></span><span class="kn"></span></label></div>
-          <div class="item"><div class="txt"><b>Spell check</b><span class="d">Underline misspelled words in the chat box</span></div><label class="sw"><input type="checkbox" data-key="spellcheck"><span class="tr"></span><span class="kn"></span></label></div>
-          <div class="item"><div class="txt"><b>Hardware acceleration</b><span class="d">Use the GPU for smoother scrolling. Takes effect after a restart</span></div><label class="sw"><input type="checkbox" data-key="hardwareAcceleration"><span class="tr"></span><span class="kn"></span></label></div>
+        <h1 class="reveal">General</h1>
+        <p class="sub reveal">How Aria starts and closes. These settings live on this PC and never touch your Muse account.</p>
+        <div class="group reveal">
+          <div class="item"><div class="txt"><b>Start with Windows</b><span class="d">Launch Aria when you sign in</span></div><label class="sw"><input type="checkbox" data-key="startWithWindows" aria-label="Start with Windows"><span class="tr"></span><span class="kn"></span></label></div>
+          <div class="item"><div class="txt"><b>Start hidden in the tray</b><span class="d">Open quietly; bring Aria up with Ctrl+Shift+A</span></div><label class="sw"><input type="checkbox" data-key="startHidden" aria-label="Start hidden"><span class="tr"></span><span class="kn"></span></label></div>
+          <div class="item"><div class="txt"><b>Close to tray</b><span class="d">The close button hides Aria instead of quitting</span></div><label class="sw"><input type="checkbox" data-key="closeToTray" aria-label="Close to tray"><span class="tr"></span><span class="kn"></span></label></div>
+          <div class="item"><div class="txt"><b>Keep screen awake</b><span class="d">Stop the display sleeping during long tasks</span></div><label class="sw"><input type="checkbox" data-key="keepAwake" aria-label="Keep screen awake"><span class="tr"></span><span class="kn"></span></label></div>
+          <div class="item"><div class="txt"><b>Global shortcuts</b><span class="d">Shortcuts work from any app. Turn off if they clash with another app</span></div><label class="sw"><input type="checkbox" data-key="globalHotkeys" aria-label="Global shortcuts"><span class="tr"></span><span class="kn"></span></label></div>
+          <div class="item"><div class="txt"><b>Ask before quitting</b><span class="d">Confirm when you choose Quit from the tray</span></div><label class="sw"><input type="checkbox" data-key="confirmQuit" aria-label="Ask before quitting"><span class="tr"></span><span class="kn"></span></label></div>
+          <div class="item"><div class="txt"><b>Spell check</b><span class="d">Underline misspelled words in the message box</span></div><label class="sw"><input type="checkbox" data-key="spellcheck" aria-label="Spell check"><span class="tr"></span><span class="kn"></span></label></div>
+          <div class="item"><div class="txt"><b>Hardware acceleration</b><span class="d">Use the graphics card for smoother scrolling. Applies after a restart</span></div><label class="sw"><input type="checkbox" data-key="hardwareAcceleration" aria-label="Hardware acceleration"><span class="tr"></span><span class="kn"></span></label></div>
         </div>
       </section>
 
       <section data-sec="window">
-        <h1>Window</h1>
-        <p class="sub">Where Aria sits on your screen and how big the page is.</p>
-        <div class="group">
-          <div class="item"><div class="txt"><b>Always on top</b><span class="d">Keep the Aria window above other apps</span></div><label class="sw"><input type="checkbox" data-key="alwaysOnTop"><span class="tr"></span><span class="kn"></span></label></div>
-          <div class="item"><div class="txt"><b>Aria button in Muse</b><span class="d">A small button in the page corner with settings, tools and the shortcut list</span></div><label class="sw"><input type="checkbox" data-key="showDock"><span class="tr"></span><span class="kn"></span></label></div>
-          <div class="item"><div class="txt"><b>Floating button</b><span class="d">A small always-on-top Aria button; click to open, drop files to share</span></div><label class="sw"><input type="checkbox" data-key="floatingButton"><span class="tr"></span><span class="kn"></span></label></div>
-          <div class="item"><div class="txt"><b>Floating button size</b><span class="d">How big the desktop button is</span></div><select class="pick" data-sel="floatSize"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select></div>
-          <div class="item"><div class="txt"><b>Mini panel width</b><span class="d">Width of the Ctrl+Shift+M side panel</span></div><select class="pick" data-sel="miniWidth"><option value="380">Narrow · 380px</option><option value="440">Default · 440px</option><option value="520">Wide · 520px</option><option value="620">Extra wide · 620px</option></select></div>
-          <div class="item"><div class="txt"><b>Inspector width</b><span class="d">Width of the Ctrl+Shift+T drawer</span></div><select class="pick" data-sel="inspectorWidth"><option value="360">Narrow · 360px</option><option value="400">Default · 400px</option><option value="460">Wide · 460px</option><option value="520">Extra wide · 520px</option></select></div>
-          <div class="item"><div class="txt"><b>Hide telemetry in Inspector</b><span class="d">Start the Activity log with analytics calls filtered out</span></div><label class="sw"><input type="checkbox" data-key="hideTelemetry"><span class="tr"></span><span class="kn"></span></label></div>
-          <div class="item"><div class="txt"><b>Floating button position</b><span class="d">Put it back in the bottom-right corner</span></div><button class="btn" data-act="float-reset">Reset</button></div>
+        <h1 class="reveal">Window</h1>
+        <p class="sub reveal">Where Aria sits on your screen and the extras it adds.</p>
+        <div class="group reveal">
+          <div class="item"><div class="txt"><b>Always on top</b><span class="d">Keep Aria above other apps</span></div><label class="sw"><input type="checkbox" data-key="alwaysOnTop" aria-label="Always on top"><span class="tr"></span><span class="kn"></span></label></div>
+          <div class="item"><div class="txt"><b>Aria button in Muse</b><span class="d">A small button in the page corner with settings, tools and the shortcut list</span></div><label class="sw"><input type="checkbox" data-key="showDock" aria-label="Aria button in Muse"><span class="tr"></span><span class="kn"></span></label></div>
+          <div class="item"><div class="txt"><b>Floating button</b><span class="d">An always-on-top Aria button. Click to open, drop files on it to share</span></div><label class="sw"><input type="checkbox" data-key="floatingButton" aria-label="Floating button"><span class="tr"></span><span class="kn"></span></label></div>
+          <div class="item"><div class="txt"><b>Floating button size</b></div><select class="pick" data-sel="floatSize" aria-label="Floating button size"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select></div>
+          <div class="item"><div class="txt"><b>Floating button position</b><span class="d">Move it back to the bottom-right corner</span></div><button class="btn" data-act="float-reset">Reset position</button></div>
+          <div class="item"><div class="txt"><b>Mini panel width</b><span class="d">The side panel from Ctrl+Shift+M</span></div><select class="pick" data-sel="miniWidth" aria-label="Mini panel width"><option value="380">Narrow · 380 px</option><option value="440">Default · 440 px</option><option value="520">Wide · 520 px</option><option value="620">Extra wide · 620 px</option></select></div>
           <div class="item"><div class="txt"><b>Default zoom</b><span class="d">Page zoom on launch. Ctrl+0 returns here</span></div>
-            <div class="seg"><button id="zoom-out" title="Smaller">−</button><output id="zoom">100%</output><button id="zoom-in" title="Larger">+</button></div></div>
+            <div class="seg step"><button id="zoom-out" aria-label="Smaller">−</button><output id="zoom">100%</output><button id="zoom-in" aria-label="Larger">+</button></div></div>
         </div>
-        <div class="group">
-          <div class="item"><div class="txt"><b>Inspector</b><span class="d">Activity log, timeline, prompt snippets and scratchpad</span></div><button class="btn" data-act="inspector">Open Inspector</button></div>
+        <div class="group reveal">
+          <div class="group-h"><h2>Inspector</h2></div>
+          <div class="item"><div class="txt"><b>Inspector</b><span class="d">Activity log, timeline, prompt snippets and scratchpad (Ctrl+Shift+T)</span></div><button class="btn" data-act="inspector">Open Inspector</button></div>
+          <div class="item"><div class="txt"><b>Inspector width</b></div><select class="pick" data-sel="inspectorWidth" aria-label="Inspector width"><option value="360">Narrow · 360 px</option><option value="400">Default · 400 px</option><option value="460">Wide · 460 px</option><option value="520">Extra wide · 520 px</option></select></div>
+          <div class="item"><div class="txt"><b>Hide analytics calls</b><span class="d">Start the Activity log with telemetry filtered out</span></div><label class="sw"><input type="checkbox" data-key="hideTelemetry" aria-label="Hide analytics calls"><span class="tr"></span><span class="kn"></span></label></div>
         </div>
       </section>
 
       <section data-sec="appearance">
-        <h1>Appearance</h1>
-        <p class="sub">The accent colour is shared by this window, the Inspector, the palette and the floating button.</p>
-        <div class="group">
-          <div class="item"><div class="txt"><b>Accent colour</b><span class="d" id="accent-name">Mint</span></div><div class="swatches" id="swatches"></div></div>
-          <div class="item"><div class="txt"><b>Reduce motion</b><span class="d">Turn off animations in everything Aria Desktop adds</span></div><label class="sw"><input type="checkbox" data-key="reduceMotion"><span class="tr"></span><span class="kn"></span></label></div>
+        <div class="look-top">
+          <div class="look-head">
+            <div class="t"><h1>Appearance</h1><p class="sub">Restyle Muse inside Aria. Muse’s own settings stay separate.</p></div>
+            <button class="btn" id="look-reset"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Reset all</button>
+          </div>
+          <div class="pv" id="pv" aria-label="Preview">
+            <div class="pv-media" id="pv-media"></div><video id="pv-video" muted loop playsinline hidden></video><div class="pv-dim" id="pv-dim"></div>
+            <div class="pv-rail" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+            <span class="pv-label">Preview</span>
+            <div class="pv-chat"><div class="pv-col" id="pv-col">
+              <div class="pv-user" id="pv-user">Plan a calm Sunday for me</div>
+              <div class="pv-agent" id="pv-agent"></div>
+              <div class="pv-composer">Ask Muse<span class="send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></span></div>
+            </div></div>
+          </div>
+          <div class="tabs" role="tablist" aria-label="Appearance">
+            <button class="tab on" role="tab" data-tab="theme">Theme</button>
+            <button class="tab" role="tab" data-tab="bg">Background</button>
+            <button class="tab" role="tab" data-tab="chat">Chat</button>
+            <button class="tab" role="tab" data-tab="typing">Typing</button>
+            <button class="tab" role="tab" data-tab="schedule">Schedule</button>
+            <button class="tab" role="tab" data-tab="compat">Compatibility<span class="dot" id="compat-dot" hidden></span></button>
+          </div>
         </div>
-        <div class="group">
-          <div class="item"><div class="txt"><b>Welcome screen</b><span class="d">See the tour of what the desktop app adds</span></div><button class="btn" data-act="welcome">Replay</button></div>
+
+        <!-- Theme -->
+        <div class="pane on" data-pane="theme">
+          <div class="group">
+            <div class="group-h"><h2>Themes</h2>
+              <button class="btn quiet" id="t-import">Import…</button><button class="btn quiet" id="t-export">Export…</button>
+              <button class="btn" id="t-save"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Save current</button></div>
+            <div class="namebar" id="namebar" hidden><input class="pick" type="text" id="t-name" maxlength="40" placeholder="Theme name" aria-label="Theme name"><button class="btn primary" id="t-name-ok">Save</button><button class="btn quiet" id="t-name-cancel">Cancel</button></div>
+            <div class="themes" id="themes"></div>
+          </div>
+          <div class="group">
+            <div class="group-h"><h2>Aria’s own panels</h2></div>
+            <div class="item"><div class="txt"><b>Panel accent</b><span class="d">Used by this window, the Inspector, the palette and the floating button · <span id="accent-name">Mint</span></span></div><div class="swatches" id="swatches"></div></div>
+            <div class="item"><div class="txt"><b>Reduce motion</b><span class="d">Turn off animations in everything Aria adds, including typing animations</span></div><label class="sw"><input type="checkbox" data-key="reduceMotion" aria-label="Reduce motion"><span class="tr"></span><span class="kn"></span></label></div>
+            <div class="item"><div class="txt"><b>Welcome tour</b><span class="d">See what the desktop app adds</span></div><button class="btn" data-act="welcome">Replay</button></div>
+          </div>
+        </div>
+
+        <!-- Background -->
+        <div class="pane" data-pane="bg">
+          <div class="group">
+            <div class="item"><div class="txt"><b>Background</b><span class="d">Pictures and videos stay on this PC</span></div>
+              <div class="seg" id="bg-type"><button data-v="none">None</button><button data-v="gradient">Gradient</button><button data-v="image">Picture</button><button data-v="slides">Slideshow</button><button data-v="video">Video</button></div></div>
+            <div id="bg-gradient" class="item"><div class="txt"><b>Gradient</b></div><div class="grads" id="grads"></div></div>
+            <div id="bg-image"></div>
+            <div id="bg-slides"></div>
+            <div id="bg-video"></div>
+            <div class="item" id="fit-row"><div class="txt"><b>Fit</b><span class="d">How it fills the window</span></div>
+              <div class="seg" id="bg-fit"><button data-v="fill">Fill</button><button data-v="fit">Fit</button><button data-v="center">Centre</button><button data-v="tile">Tile</button></div></div>
+            <div class="item" id="slide-row"><div class="txt"><b>Change picture every</b></div>
+              <select class="pick" id="bg-slidesecs" aria-label="Slide interval"><option value="10">10 seconds</option><option value="30">30 seconds</option><option value="60">1 minute</option><option value="300">5 minutes</option><option value="600">10 minutes</option></select></div>
+          </div>
+          <div class="group" id="readability">
+            <div class="group-h"><h2>Readability</h2></div>
+            <div class="item"><div class="txt"><b>Background blur</b><span class="d">From sharp to fully soft. Type an exact value if you like</span></div>
+              <div class="slider"><input type="range" min="0" max="60" step="1" data-look="bg.blur" aria-label="Background blur"><input class="num" type="number" min="0" max="60" data-num="bg.blur" aria-label="Background blur in pixels"><span class="unit">px</span></div></div>
+            <div class="item"><div class="txt"><b>Dim</b><span class="d">Darken the background behind text</span></div>
+              <div class="slider"><input type="range" min="0" max="90" data-look="bg.dim" aria-label="Dim"><span class="val" data-val="bg.dim"></span></div></div>
+            <div class="item"><div class="txt"><b>Panel opacity</b><span class="d">How solid Muse’s bubbles and message box are</span></div>
+              <div class="slider"><input type="range" min="20" max="100" data-look="bg.panel" aria-label="Panel opacity"><span class="val" data-val="bg.panel"></span></div></div>
+            <div class="item"><div class="txt"><b>Panel blur</b><span class="d">Frosted glass behind bubbles and the message box</span></div>
+              <div class="slider"><input type="range" min="0" max="40" data-look="bg.panelBlur" aria-label="Panel blur"><input class="num" type="number" min="0" max="40" data-num="bg.panelBlur" aria-label="Panel blur in pixels"><span class="unit">px</span></div></div>
+            <div class="item"><div class="txt"><b>Slow drift</b><span class="d">A gentle pan across the background. Off when Reduce motion is on</span></div><label class="sw"><input type="checkbox" data-lookbool="bg.drift" aria-label="Slow drift"><span class="tr"></span><span class="kn"></span></label></div>
+          </div>
+        </div>
+
+        <!-- Chat -->
+        <div class="pane" data-pane="chat">
+          <div class="group">
+            <div class="group-h"><h2>Colour</h2></div>
+            <div class="item"><div class="txt"><b>Chat accent</b><span class="d">Links, buttons and the cursor in Muse · <span id="chat-accent-name">Muse default</span></span></div><div class="swatches" id="chat-swatches"></div></div>
+            <div class="item"><div class="txt"><b>Tint my messages</b><span class="d">Your bubbles use the chat accent</span></div><label class="sw"><input type="checkbox" data-lookbool="chat.tint" aria-label="Tint my messages"><span class="tr"></span><span class="kn"></span></label></div>
+          </div>
+          <div class="group">
+            <div class="group-h"><h2>Text</h2></div>
+            <div class="item"><div class="txt"><b>Chat font</b><span class="d">Bundled with Aria, works offline</span></div>
+              <select class="pick" data-lookpick="chat.font" aria-label="Chat font"><option value="">Muse default</option><option value="Inter">Inter</option><option value="Space Grotesk">Space Grotesk</option><option value="Segoe UI">Segoe UI</option><option value="Georgia">Georgia</option><option value="system-ui">System</option></select></div>
+            <div class="item"><div class="txt"><b>Code font</b><span class="d">Code blocks and inline code</span></div>
+              <select class="pick" data-lookpick="chat.codeFont" aria-label="Code font"><option value="">Muse default</option><option value="Cascadia Code">Cascadia Code</option><option value="Consolas">Consolas</option></select></div>
+            <div class="item"><div class="txt"><b>Text size</b></div>
+              <div class="slider"><input type="range" min="85" max="130" step="5" data-look="chat.scale" aria-label="Text size"><span class="val" data-val="chat.scale"></span></div></div>
+            <div class="item"><div class="txt"><b>Chat width</b><span class="d">Narrow keeps lines short; wide fits code and tables</span></div>
+              <div class="ctl"><div class="seg" id="width-mode"><button data-v="muse">Muse</button><button data-v="custom">Custom</button></div>
+                <div class="slider" id="width-slider" style="width:220px"><input type="range" min="560" max="1400" step="20" data-look="chat.width" aria-label="Chat width"><span class="val" data-val="chat.width"></span></div></div></div>
+          </div>
+        </div>
+
+        <!-- Typing -->
+        <div class="pane" data-pane="typing">
+          <div class="group">
+            <div class="group-h"><h2>Reply animation</h2></div>
+            <div class="styles" id="styles"></div>
+            <div class="item"><div class="txt"><b>Speed</b><span class="d">How quickly new words settle</span></div>
+              <div class="slider"><input type="range" min="1" max="5" data-look="typing.speed" aria-label="Speed"><span class="val" data-val="typing.speed"></span></div></div>
+            <div class="item"><div class="txt"><b>Typing cursor</b><span class="d">A blinking cursor while Muse writes</span></div><label class="sw"><input type="checkbox" data-lookbool="typing.caret" aria-label="Typing cursor"><span class="tr"></span><span class="kn"></span></label></div>
+          </div>
+          <div class="group">
+            <div class="group-h"><h2>Sound</h2></div>
+            <div class="item"><div class="txt"><b>Reply finished</b><span class="d">A short sound when Muse is done writing</span></div>
+              <div class="ctl"><select class="pick" data-lookpick="typing.sound" aria-label="Reply sound" style="min-width:150px"><option value="off">Off</option><option value="chime">Soft chime</option><option value="pop">Pop</option><option value="bell">Bell</option></select>
+                <button class="btn" id="play-sound"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M7 5v14l11-7z"/></svg>Play</button></div></div>
+            <div class="item"><div class="txt"><b>Volume</b></div>
+              <div class="slider"><input type="range" min="0" max="100" step="5" data-look="typing.volume" aria-label="Volume"><span class="val" data-val="typing.volume"></span></div></div>
+          </div>
+        </div>
+
+        <!-- Schedule -->
+        <div class="pane" data-pane="schedule">
+          <div class="group">
+            <div class="item"><div class="txt"><b>Day and night themes</b><span class="d" id="sched-now">Switch looks automatically at set times</span></div><label class="sw"><input type="checkbox" data-lookbool="schedule.on" aria-label="Day and night themes"><span class="tr"></span><span class="kn"></span></label></div>
+            <div class="item"><div class="txt"><b>Day theme</b><span class="d">Starts at the time on the right</span></div>
+              <div class="ctl"><select class="pick" data-lookpick="schedule.day" id="sched-day" aria-label="Day theme"></select><input class="pick" type="time" data-looktime="schedule.dayAt" aria-label="Day starts at"></div></div>
+            <div class="item"><div class="txt"><b>Night theme</b><span class="d">Starts at the time on the right</span></div>
+              <div class="ctl"><select class="pick" data-lookpick="schedule.night" id="sched-night" aria-label="Night theme"></select><input class="pick" type="time" data-looktime="schedule.nightAt" aria-label="Night starts at"></div></div>
+          </div>
+        </div>
+
+        <!-- Compatibility -->
+        <div class="pane" data-pane="compat">
+          <div class="group">
+            <div class="health"><span class="ic idle" id="h-ic"></span>
+              <div class="txt"><b id="h-title">Waiting for Muse</b><span class="d" id="h-sub" style="color:var(--muted);font-size:12.5px">Open a chat in Aria and the check runs by itself.</span></div>
+              <button class="btn" id="h-check">Check now</button></div>
+          </div>
+          <div class="group">
+            <div class="group-h"><h2>What Aria watches</h2></div>
+            <div id="h-rows"></div>
+            <div class="legend"><span><span class="chip ok">Matched</span>Found as expected</span><span><span class="chip adapted">Re-learned</span>Muse changed it; Aria found it again</span><span><span class="chip paused">Paused</span>Not found; that style is off until it is</span><span><span class="chip idle">Not on screen</span>Shows up once you open a chat</span></div>
+          </div>
+          <div class="group">
+            <div class="item"><div class="txt"><b>Tell me when Muse changes</b><span class="d">A short note in Aria when something had to be re-learned or paused</span></div><label class="sw"><input type="checkbox" data-lookbool="watch.notify" aria-label="Tell me when Muse changes"><span class="tr"></span><span class="kn"></span></label></div>
+          </div>
         </div>
       </section>
 
       <section data-sec="notifications">
-        <h1>Notifications</h1>
-        <p class="sub">When Aria Desktop should tap you on the shoulder.</p>
-        <div class="group">
-          <div class="item"><div class="txt"><b>Reply finished</b><span class="d">Notify and flash the taskbar when a reply lands while Aria is hidden</span></div><label class="sw"><input type="checkbox" data-key="notifyTurnDone"><span class="tr"></span><span class="kn"></span></label></div>
-          <div class="item"><div class="txt"><b>Downloads</b><span class="d">Notify when a file finishes downloading</span></div><label class="sw"><input type="checkbox" data-key="notifyDownloads"><span class="tr"></span><span class="kn"></span></label></div>
+        <h1 class="reveal">Notifications</h1>
+        <p class="sub reveal">When Aria should let you know something happened.</p>
+        <div class="group reveal">
+          <div class="item"><div class="txt"><b>Reply finished</b><span class="d">Notify and flash the taskbar when a reply lands while Aria is hidden</span></div><label class="sw"><input type="checkbox" data-key="notifyTurnDone" aria-label="Reply finished"><span class="tr"></span><span class="kn"></span></label></div>
+          <div class="item"><div class="txt"><b>Downloads</b><span class="d">Notify when a file finishes downloading</span></div><label class="sw"><input type="checkbox" data-key="notifyDownloads" aria-label="Downloads"><span class="tr"></span><span class="kn"></span></label></div>
         </div>
       </section>
 
       <section data-sec="shortcuts">
-        <h1>Shortcuts</h1>
-        <p class="sub">Global shortcuts work from any app.</p>
-        <div class="group keys" id="keys"></div>
+        <h1 class="reveal">Shortcuts</h1>
+        <p class="sub reveal">Global shortcuts work from any app while Aria is running.</p>
+        <div class="group reveal" id="keys"></div>
       </section>
 
       <section data-sec="about">
-        <h1>Updates &amp; About</h1>
-        <p class="sub">An unofficial Windows app for Muse. Same account, same Aria.</p>
-        <div class="group">
-          <div class="hero"><div class="ic"><img src="assets/icon.png" alt=""></div>
-            <div style="flex:1"><b>Aria Desktop</b><div class="d" style="color:var(--dim)" id="about-ver"></div>
-              <div class="msg" id="upd-msg"></div></div>
+        <h1 class="reveal">Updates &amp; About</h1>
+        <p class="sub reveal">An unofficial Windows app for Muse. Same account, same chats.</p>
+        <div class="group reveal">
+          <div class="hero"><img src="assets/icon.png" alt="">
+            <div style="flex:1;min-width:0"><b>Aria Desktop</b><div class="mono" style="color:var(--muted);font-size:12px" id="about-ver"></div><div class="msg" id="upd-msg"></div></div>
             <button class="btn primary" id="check">Check for updates</button></div>
-          <div class="item"><div class="txt"><b>Check automatically</b><span class="d">Look for new releases on GitHub at launch</span></div><label class="sw"><input type="checkbox" data-key="autoUpdateCheck"><span class="tr"></span><span class="kn"></span></label></div>
+          <div class="item"><div class="txt"><b>Check automatically</b><span class="d">Look for new versions on GitHub at launch</span></div><label class="sw"><input type="checkbox" data-key="autoUpdateCheck" aria-label="Check automatically"><span class="tr"></span><span class="kn"></span></label></div>
         </div>
-        <div class="group">
-          <div class="item"><div class="txt"><b>App data</b><span class="d">Settings, window position and sign-in data</span></div>
-            <div class="row-btns"><button class="btn" data-act="open-data-folder">Open folder</button><button class="btn" data-act="clear-cache">Clear cache</button><button class="btn" data-act="relaunch">Restart Aria</button><button class="btn danger" id="reset">Reset settings</button></div></div>
-          <div class="item" id="uninstall-row" hidden><div class="txt"><b>Uninstall Aria</b><span class="d">Remove Aria from this PC, with an option to keep or erase your data</span></div><button class="btn danger" data-act="uninstall">Uninstall…</button></div>
+        <div class="group reveal">
+          <div class="item"><div class="txt"><b>App data</b><span class="d">Settings, window position, appearance and sign-in data</span></div>
+            <div class="row-btns"><button class="btn" data-act="open-data-folder">Open folder</button><button class="btn" data-act="clear-cache">Clear cache</button><button class="btn" data-act="relaunch">Restart Aria</button></div></div>
+          <div class="item"><div class="txt"><b>Reset settings</b><span class="d">Put General, Window and Notifications back to their defaults</span></div><button class="btn danger" id="reset">Reset settings</button></div>
+          <div class="item" id="uninstall-row" hidden><div class="txt"><b>Uninstall Aria</b><span class="d">Remove Aria from this PC, with a choice to keep or erase your data</span></div><button class="btn danger" data-act="uninstall">Uninstall…</button></div>
         </div>
       </section>
     </div>
   </div>
 </div>
-<div class="toast" id="toast"><i></i><span id="toast-text">Saved</span></div>
+<div class="toast" id="toast" role="status"><span id="toast-text">Saved</span></div>
 <script src="settings.js"></script>
 </body>
 </html>

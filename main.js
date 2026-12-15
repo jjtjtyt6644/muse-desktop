@@ -7,8 +7,11 @@ const { app, BrowserWindow, Tray, Menu, globalShortcut, shell, nativeImage,
 const path = require('path');
 const fs = require('fs');
 const installer = require('./installer');
+const appearance = require('./appearance');
 // Setup, uninstall and update-apply runs are the same build in a different mode.
 const FLOW = installer.detectFlow();
+// Development only: run a second copy with its own profile (never in the packaged app).
+if (!app.isPackaged && process.env.ARIA_DEV_PROFILE && path.isAbsolute(process.env.ARIA_DEV_PROFILE)) app.setPath('userData', process.env.ARIA_DEV_PROFILE);
 
 const HOME_URL = 'https://muse.ai';
 const ICON = path.join(__dirname, 'assets', 'icon.png');
@@ -44,9 +47,21 @@ function loadSettings() {
   return settings;
 }
 function saveSettings() { try { fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2)); } catch {} }
+// Startup entry is named "Aria" (older versions left Electron's default name, shown as "Electron").
+// The dev copy never touches it, so testing can't break the installed app's entry.
+const OLD_STARTUP_NAME = 'electron.app.Electron';
+function setStartup(on) {
+  if (!app.isPackaged) return;
+  app.setLoginItemSettings({ openAtLogin: false, name: OLD_STARTUP_NAME });
+  app.setLoginItemSettings({ openAtLogin: on, name: 'Aria' });
+}
+function migrateStartup() {
+  if (!app.isPackaged || process.platform !== 'win32') return;
+  if (app.getLoginItemSettings({ name: OLD_STARTUP_NAME }).openAtLogin) setStartup(true);
+}
 function applySetting(key, value) {
   settings[key] = value; saveSettings();
-  if (key === 'startWithWindows') app.setLoginItemSettings({ openAtLogin: value });
+  if (key === 'startWithWindows') setStartup(!!value);
   if (key === 'floatingButton') { const on = !!(floatWin && !floatWin.isDestroyed()); if (value !== on) toggleFloatButton(); }
   if (key === 'keepAwake') {
     if (value && awakeId == null) awakeId = powerSaveBlocker.start('prevent-display-sleep');
@@ -97,9 +112,9 @@ function openSettings(section) {
     return;
   }
   settingsWin = new BrowserWindow({
-    width: 820, height: 600, minWidth: 640, minHeight: 460,
+    width: 1000, height: 720, minWidth: 780, minHeight: 540,
     title: 'Aria Settings', icon: WIN_ICON, frame: false, show: false,
-    backgroundColor: '#0f1115', autoHideMenuBar: true,
+    backgroundColor: '#0b0e11', autoHideMenuBar: true,
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true,
       preload: path.join(__dirname, 'preload-settings.js') },
   });
@@ -597,8 +612,12 @@ if (FLOW) {
   loadSettings();
   if (!settings.hardwareAcceleration) app.disableHardwareAcceleration();
   app.whenReady().then(() => {
+    try { migrateStartup(); } catch {}
     const ses = session.fromPartition('persist:aria');
     ses.setUserAgent(UA);
+    // Appearance runs in the Muse page next to preload.js.
+    ses.setPreloads([path.join(__dirname, 'appearance-page.js')]);
+    appearance.init({ getWin: () => win, getQuickWin: () => quickWin, getSettingsWin: () => settingsWin });
     // Allow web notifications + mic (voice notes) from muse.ai only.
     ses.setPermissionRequestHandler((_wc, permission, cb, details) => {
       const ok = ['notifications', 'media'].includes(permission) && isInternal(details.requestingUrl || '');

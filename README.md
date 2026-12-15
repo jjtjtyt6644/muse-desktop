@@ -26,7 +26,18 @@ built-in inspector that shows what your agent is doing in real time.
 
 ---
 
-## 🆕 What's new in 1.6.0
+## 🆕 What's new in 1.7.0
+
+- **Appearance** — a new section in Aria Settings to restyle Muse inside Aria, with a full-width live preview pinned at the top:
+  - **Background**: a gradient, your own picture, a slideshow or a muted looping video. Blur it anywhere from 0 to 60 px (slider or exact number), dim it, and set how see-through Muse's bubbles and message box are, with their own frosted-glass blur. Pictures and videos stay on your PC
+  - **Chat**: your own message colour and accent, chat font and code font, text size and chat width
+  - **Typing**: replace Muse's text animation with Fade up, Blur in, Typewriter or Glow, at five speeds, with an optional caret and a soft sound when a reply finishes
+  - **Themes**: Mint, Dusk, Ocean and Ember presets, save your own, export and import them as `.ariatheme` files, and switch themes automatically by time of day
+- **Compatibility watcher** — Aria checks Muse's page on every load and after Muse updates. If Muse changes its layout, Aria re-learns where things are; anything it can't match is paused rather than left broken, and Settings → Appearance → Compatibility shows what's matched
+- **Redesigned Settings window** — calmer, wider layout with bundled Inter, Space Grotesk and Cascadia Code fonts
+- **Start with Windows** now appears as "Aria" in Task Manager's Startup tab
+
+## What's new in 1.6.0
 
 - **New installer** — `Aria-Desktop-<version>-Setup.exe` opens an animated setup window: pick a folder, choose Start menu / desktop shortcuts and start-with-Windows, watch it install, then launch. No admin rights needed
 - **One-click updates** — when a new version is out, Aria shows what's new with a single **Update** button. Aria closes, a small updater window downloads the new version, checks it against GitHub's published SHA-256 checksum, installs it and reopens Aria. Works for both installed and portable copies
@@ -150,6 +161,12 @@ target builds without it.
   (or it's started with `--setup`, `--uninstall`, `--download-update` or `--apply-update`), Aria
   runs one of these flows in a single animated window instead of the app. Updates are downloaded
   only from this repo's GitHub releases and must match the SHA-256 digest GitHub publishes
+- **`appearance.js`** — the Appearance store in the main process: validates every setting, copies
+  chosen pictures and videos into Aria's own folder, themes, import/export and the day/night schedule
+- **`appearance-page.js`** — runs in the Muse page: background layer, glass, colours and fonts,
+  the typing animations (drawn on a copy of the reply, so Muse's own text is never changed) and the
+  compatibility watcher
+- **`assets/fonts/`** — Inter, Space Grotesk and Cascadia Code (SIL Open Font License 1.1)
 - **`scripts/make-setup.js`** — copies the portable build to `…-Setup.exe` after `npm run dist`
 - **`assets/logo.svg`** — source of the logo; `assets/icon.png` and
   `build/icon.ico` are rendered from it
