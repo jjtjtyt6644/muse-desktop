@@ -14,6 +14,8 @@
       "bridge.js",
       "bridge-core.js",
       "bridge-win32.js",
+      "tailscale.js",
+      "aria-facts.js",
       "bridge.html",
       "bridge-page.js",
       "preload-bridge.js",
@@ -70,7 +72,7 @@
     "start": "electron .",
     "test": "node --test test/bridge-core.test.js"
   },
-  "version": "1.9.0",
+  "version": "1.10.0",
   "homepage": "https://github.com/jjtjtyt6644/muse-desktop",
   "repository": {
     "type": "git",

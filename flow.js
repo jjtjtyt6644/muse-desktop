@@ -47,8 +47,13 @@ function show(id) {
   setTimeout(() => (next.querySelector('[autofocus]') || next.querySelector('.btn.primary,.btn.danger'))?.focus(), 80);
 }
 
+// The optional Tailscale step joins the list only when it was ticked.
+let withTailscale = false;
+const stepsFor = (mode) => (mode === 'install' && withTailscale ? [...STEPS.install, ['tailscale', 'Installing Tailscale (optional)']] : STEPS[mode] || []);
+const TS_PHASE = { verify: 'Checking it’s signed by Tailscale Inc.', install: 'Waiting for Windows to allow it' };
+
 function stepsHtml(mode) {
-  return `<ul class="steps st">${STEPS[mode].map(([id, label]) =>
+  return `<ul class="steps st">${stepsFor(mode).map(([id, label]) =>
     `<li data-step="${id}"><span class="ic">${ICON.check}</span><span>${label}</span><span class="r"></span></li>`).join('')}</ul>`;
 }
 
@@ -76,6 +81,13 @@ function confetti() {
   }).join('')}</div>`;
 }
 
+// Tailscale row: a checkbox when it's missing, a quiet note when it's already here.
+function tsOption(checked) {
+  if (!S.tailscale) return '';
+  if (S.tailscale.installed) return `<div class="ts-static"><span class="ok">${ICON.check}</span><div><b>Tailscale already installed</b><small>GUI Bridge can use it. Turn the bridge on in Aria Settings when you want it.</small></div></div>`;
+  return `<label class="opt ts"><div><b>Install Tailscale for GUI Bridge (optional)</b><small>Lets Aria see your screen and click/type with your approval. You can skip this and install it later.</small></div><input type="checkbox" id="o-ts"${checked ? ' checked' : ''}></label>`;
+}
+
 function build() {
   const m = S.mode;
   document.body.classList.toggle('uninstall', m === 'uninstall');
@@ -95,6 +107,7 @@ function build() {
         <label class="opt"><div><b>Start menu shortcut</b><small>Find Aria by searching Start</small></div><input type="checkbox" id="o-start" checked></label>
         <label class="opt"><div><b>Desktop shortcut</b><small>An Aria icon on your desktop</small></div><input type="checkbox" id="o-desk" checked></label>
         <label class="opt"><div><b>Start with Windows</b><small>Ready in the tray when you sign in</small></div><input type="checkbox" id="o-boot"></label>
+        ${tsOption(true)}
       </div>
       <div class="grow"></div>
       <div class="foot st"><span class="note">Aria closes first if it’s running.</span><button class="btn" data-do="close">Cancel</button><button class="btn primary" data-do="install">${S.existing ? 'Reinstall' : 'Install'}</button></div>
@@ -104,6 +117,7 @@ function build() {
       <div class="badge"><span class="ring"></span><span class="ring b"></span><span class="disc"></span>${ICON.bigCheck}</div>
       <div class="eyebrow">All set</div><h1>Aria is installed</h1>
       <p class="lead">Press <b>Ctrl+Shift+A</b> any time to bring Aria up. You can remove it later from Windows Settings → Apps.</p>
+      <p class="ts-msg" id="ts-msg" hidden></p>
       <div class="actions"><button class="btn" data-do="close">Close</button><button class="btn primary" data-do="launch">Launch Aria</button></div>
     </div></section>`;
   }
@@ -121,6 +135,7 @@ function build() {
       <div class="eyebrow st" style="color:var(--danger)">Uninstall</div>
       <h1 class="st">Remove Aria from this PC?</h1>
       <p class="lead st">This removes the app, its shortcuts and its Windows entry. Your Muse account and chats are stored by Muse, so they aren’t affected.</p>
+      <p class="lead st" style="font-size:13px;margin-top:8px">Tailscale is never removed: other apps and devices may use it. If you don’t need it, uninstall it from Windows Settings → Apps.</p>
       <div class="opts st" style="margin-top:22px">
         <label class="opt"><div><b>Also delete my Aria data</b><small>Settings, sign-in, notes and saved prompts on this PC. Leave off to keep them for next time.</small></div><input type="checkbox" id="o-wipe"></label>
       </div>
@@ -131,7 +146,7 @@ function build() {
     html += `<section class="page" id="p-done"><div class="hero">
       <svg class="bye" viewBox="0 0 1024 1024" aria-hidden="true"><rect x="40" y="40" width="944" height="944" rx="224" fill="#1a1f27"/><path d="M292 790 L512 236 L732 790" fill="none" stroke="#8ecbff" stroke-width="124" stroke-linecap="round" stroke-linejoin="round"/><path d="M512 496 C521 566 541 586 611 596 C541 606 521 626 512 696 C503 626 483 606 413 596 C483 586 503 566 512 496 Z" fill="#fff"/></svg>
       <div class="eyebrow" style="color:var(--dim)">Uninstalled</div><h1>Aria has been removed</h1>
-      <p class="lead" id="bye-lead">Thanks for giving Aria a try. The last few files disappear as soon as you close this window.</p>
+      <p class="lead" id="bye-lead">Thanks for giving Aria a try. The last few files disappear as soon as you close this window. Tailscale, if you have it, was left as it is.</p>
       <div class="actions"><button class="btn primary" data-do="finish">Close</button></div>
     </div></section>`;
   }
@@ -142,6 +157,8 @@ function build() {
       <h1 class="st">Aria v${esc(S.latest)} is here</h1>
       <div class="vers st"><span class="v">v${esc(S.version)}</span>${ICON.arrow}<span class="v new">v${esc(S.latest)}</span></div>
       <div class="notes st">${md(S.notes)}</div>
+      ${S.canAuto && S.tailscale && !S.tailscale.installed && !S.tsAskDismissed ? `<div class="opts st" style="margin-top:8px">${tsOption(true)}
+        <label class="opt"><div><b>Don’t ask again</b><small>Hide this on future updates. Settings → GUI Bridge can install Tailscale any time.</small></div><input type="checkbox" id="o-tsno"></label></div>` : ''}
       <div class="foot st"><span class="note">${S.canAuto ? 'Aria closes, updates itself and reopens. Your settings and sign-in stay.' : 'Automatic updates aren’t available in this build.'}</span>
         <button class="btn primary" data-do="${S.canAuto ? 'update' : 'release'}" id="go">${S.canAuto ? 'Update' : 'Open download page'}</button></div>
     </section>`;
@@ -176,6 +193,7 @@ function onProgress(d) {
     return;
   }
   if (d.done) {
+    if (d.tailscale && $('#ts-msg')) { $('#ts-msg').textContent = d.tailscale.message; $('#ts-msg').hidden = false; }
     setPct(1);
     $('#close').disabled = false;
     setTimeout(() => {
@@ -183,8 +201,26 @@ function onProgress(d) {
     }, 650);
     return;
   }
-  const steps = STEPS[S.mode].map(([id]) => id);
+  const steps = stepsFor(S.mode).map(([id]) => id);
   const li = d.step && $(`.steps li[data-step="${d.step}"]`);
+  // Tailscale: its own progress, a Cancel link while downloading, and "skipped" if it didn't happen.
+  if (d.step === 'tailscale') {
+    if (S.mode === 'update') return tsUpdateProgress(d);
+    if (!li) return;
+    const r = li.querySelector('.r');
+    if (d.state === 'active') { li.classList.add('active'); r.innerHTML = ''; return; }
+    if (d.state) {
+      li.classList.remove('active'); li.classList.add(d.state === 'done' ? 'done' : 'skipped');
+      r.textContent = d.result === 'already' ? 'Already installed' : d.state === 'done' ? '' : 'Skipped';
+      setPct(1); return;
+    }
+    if (d.phase === 'download') {
+      setPct(0.8 + 0.18 * (d.pct || 0));
+      r.innerHTML = `${d.total ? `${mb(d.got)} of ${mb(d.total)}` : 'Starting…'}<button class="link" data-do="cancel-ts">Cancel</button>`;
+      $('#sub').textContent = d.speed ? `${mb(d.speed)}/s` : '';
+    } else { r.textContent = TS_PHASE[d.phase] || ''; $('#sub').textContent = ''; }
+    return;
+  }
   if (li && d.state) {
     li.classList.toggle('active', d.state === 'active');
     li.classList.toggle('done', d.state === 'done');
@@ -206,6 +242,18 @@ function onProgress(d) {
   }
 }
 
+// Update screen: Tailscale installs in place before the update starts.
+function tsUpdateProgress(d) {
+  const b = $('#go'), note = $('#p-welcome .foot .note');
+  if (!b) return;
+  if (d.state === 'active') { b.disabled = true; b.textContent = 'Installing Tailscale…'; return; }
+  if (d.state) { note.textContent = d.note || ''; b.textContent = 'Closing Aria…'; return; }
+  if (d.phase === 'download') {
+    b.textContent = d.total ? `Tailscale ${Math.round((d.pct || 0) * 100)}%` : 'Downloading Tailscale…';
+    note.innerHTML = `Downloading Tailscale from tailscale.com <button class="link" data-do="cancel-ts">Cancel</button>`;
+  } else note.textContent = TS_PHASE[d.phase] || '';
+}
+
 // ---------- actions ----------
 async function act(what) {
   if (what === 'close') return window.flow.window('close');
@@ -214,15 +262,17 @@ async function act(what) {
   if (what === 'release') return window.flow.release();
   if (what === 'launch') return window.flow.launch();
   if (what === 'finish') return window.flow.done();
+  if (what === 'cancel-ts') return window.flow.cancelTailscale();
   if (what === 'retry') { build(); if (S.mode === 'apply') act('install'); if (S.mode === 'download') act('update'); return; }
   if (what === 'update' && S.mode === 'update') {
     const b = $('#go'); b.disabled = true; b.textContent = 'Closing Aria…';
-    window.flow.update(); return;
+    window.flow.update({ tailscale: !!$('#o-ts')?.checked, dontAsk: !!$('#o-tsno')?.checked }); return;
   }
+  if (what === 'install') { withTailscale = !!$('#o-ts')?.checked; $('#p-progress .steps').outerHTML = stepsHtml('install'); }
   show('progress');
   $('#close').disabled = true;
   setPct(0.02);
-  if (what === 'install') window.flow.install({ startMenu: $('#o-start')?.checked, desktop: $('#o-desk')?.checked, startup: $('#o-boot')?.checked });
+  if (what === 'install') window.flow.install({ startMenu: $('#o-start')?.checked, desktop: $('#o-desk')?.checked, startup: $('#o-boot')?.checked, tailscale: withTailscale });
   if (what === 'uninstall') window.flow.uninstall({ wipeData: $('#o-wipe').checked });
   if (what === 'update') window.flow.update();
 }

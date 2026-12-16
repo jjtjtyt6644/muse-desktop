@@ -1,4 +1,4 @@
-// Preload for the GUI Bridge windows (bridge.html): approval prompt, setup guide, activity overlay.
+// Preload for the GUI Bridge windows (bridge.html): approval prompt, setup guide, activity overlay, live view.
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('bridge', {
@@ -14,4 +14,9 @@ contextBridge.exposeInMainWorld('bridge', {
   onOverlay: (fn) => ipcRenderer.on('aria:bridge-overlay', (_e, d) => fn(d)),
   pill: (r) => ipcRenderer.send('aria:bridge-pill', r),
   kill: () => ipcRenderer.send('aria:bridge-kill'),
+  pause: (p) => ipcRenderer.send('aria:bridge-pause', p === true),
+  // live view
+  liveData: () => ipcRenderer.invoke('aria:bridge-live-data'),
+  onLive: (fn) => ipcRenderer.on('aria:bridge-live', (_e, d) => fn(d)),
+  closeLive: () => ipcRenderer.send('aria:bridge-live-close'),
 });

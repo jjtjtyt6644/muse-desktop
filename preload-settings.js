@@ -16,6 +16,8 @@ contextBridge.exposeInMainWorld('aria', {
     set: (patch) => ipcRenderer.invoke('aria:bridge-set', patch),
     action: (name, arg) => ipcRenderer.invoke('aria:bridge-action', name, arg),
     onChange: (fn) => ipcRenderer.on('aria:bridge-changed', (_e, s) => fn(s)),
+    onHistory: (fn) => ipcRenderer.on('aria:bridge-history-add', (_e, e) => fn(e)),
+    onTailscale: (fn) => ipcRenderer.on('aria:bridge-ts-result', (_e, r) => fn(r)),
   },
   // Appearance
   look: {

@@ -11,6 +11,7 @@ const installer = require('./installer');
 const appearance = require('./appearance');
 const bridge = require('./bridge');
 const bridgeCore = require('./bridge-core');
+const ariaFacts = require('./aria-facts');
 // Setup, uninstall and update-apply runs are the same build in a different mode.
 const FLOW = installer.detectFlow();
 // Development only: run a second copy with its own profile (never in the packaged app).
@@ -40,7 +41,12 @@ const DEFAULTS = { startWithWindows: false, floatingButton: false, keepAwake: fa
   alwaysOnTop: false, closeToTray: true, notifyTurnDone: true, autoUpdateCheck: true,
   startHidden: false, notifyDownloads: true, zoomLevel: 0, accent: '#b8f5d0', reduceMotion: false, showDock: true,
   globalHotkeys: true, spellcheck: true, hardwareAcceleration: true, miniWidth: 440,
-  floatSize: 'medium', inspectorWidth: 400, hideTelemetry: true, confirmQuit: false, skippedVersion: '', welcomeSeen: false };
+  floatSize: 'medium', inspectorWidth: 400, hideTelemetry: true, confirmQuit: false, skippedVersion: '', welcomeSeen: false,
+  // Teaching Aria about this app: only with the consent box in the welcome tour.
+  teachAria: false, teachSent: false, teachAttempts: 0, teachUpdates: true, teachToldVersion: '', teachUpdateFor: '', teachUpdateAttempts: 0,
+  tailscaleAskDismissed: false, tailscaleGuidePending: false };
+// Only Aria Desktop itself changes these; pages can't.
+const MAIN_ONLY = new Set(['tailscaleGuidePending', 'teachSent', 'teachAttempts', 'teachToldVersion', 'teachUpdateFor', 'teachUpdateAttempts']);
 let settings = { ...DEFAULTS, bridge: bridgeCore.cleanSettings() };
 function loadSettings() {
   try {
@@ -94,14 +100,68 @@ function broadcastSettings() {
   }
   if (tray) buildTrayMenu();
 }
-const SETTING_TYPES = { zoomLevel: 'number', accent: 'string', miniWidth: 'number', floatSize: 'string', inspectorWidth: 'number', skippedVersion: 'string' };
+// ---- Teaching Aria about this app ----
+// Only if the user ticked "Teach Aria about this app" in the welcome tour. The setup message is
+// sent once (up to 3 launches if it fails); after updates, one short note per version, unless
+// that's switched off in Settings. Never the user's own draft, never the bridge token.
+let teachTried = false, teaching = false;
+function autoSend(text) {
+  return new Promise((resolve) => {
+    if (!win || win.isDestroyed()) return resolve({ ok: false, reason: 'no-window' });
+    const id = Math.random().toString(36).slice(2);
+    const done = (r) => { ipcMain.removeListener('aria:auto-send-result', onResult); clearTimeout(timer); resolve(r); };
+    const onResult = (e, rid, r) => { if (e.sender === win.webContents && rid === id) done(r && typeof r === 'object' ? { ok: r.ok === true, reason: String(r.reason || '') } : { ok: false, reason: 'bad-reply' }); };
+    const timer = setTimeout(() => done({ ok: false, reason: 'timeout' }), 90000);
+    ipcMain.on('aria:auto-send-result', onResult);
+    win.webContents.send('aria:auto-send', { id, text });
+  });
+}
+async function maybeTeachAria() {
+  if (teaching || !settings.teachAria || !win || win.isDestroyed()) return;
+  const v = app.getVersion();
+  let kind = '', text = '';
+  if (!settings.teachSent) {
+    if (settings.teachAttempts >= 3) return;
+    kind = 'setup'; text = ariaFacts.setupMessage(v, bridge.status().address);
+    applySetting('teachAttempts', settings.teachAttempts + 1);
+  } else if (settings.teachUpdates && settings.teachToldVersion !== v) {
+    text = ariaFacts.updateMessage(v);
+    if (!text) { applySetting('teachToldVersion', v); return; }
+    const tries = settings.teachUpdateFor === v ? settings.teachUpdateAttempts : 0;
+    if (tries >= 3) return;
+    kind = 'update';
+    applySetting('teachUpdateFor', v); applySetting('teachUpdateAttempts', tries + 1);
+  } else return;
+  teaching = true;
+  let r;
+  try { r = await autoSend(text); } finally { teaching = false; }
+  if (r.ok) {
+    if (kind === 'setup') applySetting('teachSent', true);
+    applySetting('teachToldVersion', v);
+    return;
+  }
+  // You were typing your own message: that try doesn't count. Try again in two minutes.
+  if (r.reason === 'draft') {
+    if (kind === 'setup') applySetting('teachAttempts', Math.max(0, settings.teachAttempts - 1));
+    else applySetting('teachUpdateAttempts', Math.max(0, settings.teachUpdateAttempts - 1));
+    setTimeout(maybeTeachAria, 120000);
+    return;
+  }
+  if (kind === 'setup' && settings.teachAttempts >= 3) {
+    new Notification({ title: 'Aria', body: 'Couldn\'t send the setup message to Aria. You can send it from Aria Settings → GUI Bridge → Teach Aria.', icon: ICON }).show();
+  }
+}
+
+const SETTING_TYPES = { zoomLevel: 'number', accent: 'string', miniWidth: 'number', floatSize: 'string', inspectorWidth: 'number', skippedVersion: 'string',
+  teachAttempts: 'number', teachToldVersion: 'string', teachUpdateFor: 'string', teachUpdateAttempts: 'number' };
 function validSetting(key, value) {
   if (!(key in DEFAULTS)) return false;
   const type = SETTING_TYPES[key] || 'boolean';
   if (typeof value !== type) return false;
   if (key === 'zoomLevel') return value >= -3 && value <= 3;
   if (key === 'accent') return /^#[0-9a-f]{6}$/i.test(value);
-  if (key === 'skippedVersion') return /^[0-9.]{0,20}$/.test(value);
+  if (key === 'skippedVersion' || key === 'teachToldVersion' || key === 'teachUpdateFor') return /^[0-9.]{0,20}$/.test(value);
+  if (key === 'teachAttempts' || key === 'teachUpdateAttempts') return Number.isInteger(value) && value >= 0 && value <= 10;
   if (key === 'miniWidth') return value >= 340 && value <= 720;
   if (key === 'inspectorWidth') return value >= 340 && value <= 560;
   if (key === 'floatSize') return ['small', 'medium', 'large'].includes(value);
@@ -376,6 +436,7 @@ function fetchLatestRelease() {
 
 const updaterContext = () => ({
   setSetting: (k, v) => { if (validSetting(k, v)) applySetting(k, v); },
+  getSetting: (k) => settings[k],
   beforeQuit: () => { quitting = true; globalShortcut.unregisterAll(); if (tray) tray.destroy(); },
 });
 // Newer release: show the update screen. Automatic checks respect "Skip this version",
@@ -521,6 +582,7 @@ function createWindow() {
   revealTimer = setTimeout(revealMain, 12000); // never leave the user staring at the splash
   watchForBrokenPage(); // auto-recovery from v1.3.3/1.3.4 was defined but never wired up
   win.webContents.on('did-finish-load', () => win.webContents.setZoomLevel(settings.zoomLevel || 0));
+  win.webContents.on('did-finish-load', () => { if (!teachTried) { teachTried = true; setTimeout(maybeTeachAria, 8000); } });
 
   // External links open in the default browser; sign-in stays inside.
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -609,18 +671,41 @@ async function quitApp() {
   quitting = true; app.quit();
 }
 
+// Tray icon with a small dot for the GUI Bridge: mint when Aria is connected, amber while waiting or paused.
+const trayIcons = {};
+function trayIcon(tone) {
+  if (!tone) return process.platform === 'win32' ? WIN_ICON : nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 });
+  if (trayIcons[tone]) return trayIcons[tone];
+  const img = nativeImage.createEmpty();
+  const base = nativeImage.createFromPath(ICON);
+  for (const size of [16, 32]) {
+    const bmp = base.resize({ width: size, height: size, quality: 'best' }).toBitmap();
+    const color = tone === 'good' ? [0xb8, 0xf5, 0xd0] : [0xff, 0xd4, 0x79];
+    const r = size * 0.24, cx = size - r - 0.5, cy = size - r - 0.5;
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy);
+      const i = (y * size + x) * 4;
+      if (d <= r) { bmp[i] = color[2]; bmp[i + 1] = color[1]; bmp[i + 2] = color[0]; bmp[i + 3] = 255; }
+      else if (d <= r + size / 16 + 0.5) { bmp[i] = 0x11; bmp[i + 1] = 0x0e; bmp[i + 2] = 0x0b; bmp[i + 3] = 255; }
+    }
+    img.addRepresentation({ scaleFactor: size / 16, width: size, height: size, buffer: nativeImage.createFromBitmap(bmp, { width: size, height: size }).toPNG() });
+  }
+  return (trayIcons[tone] = img);
+}
+let trayTone = null;
 function createTray() {
-  tray = new Tray(process.platform === 'win32' ? WIN_ICON : nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));
+  tray = new Tray(trayIcon(null));
   tray.setToolTip('Aria — Ctrl+Shift+A');
   buildTrayMenu();
   tray.on('click', toggleWindow);
 }
-const BRIDGE_LABEL = { off: 'Off', connected: 'On · Aria connected', waiting: 'On · waiting for Aria', 'no-tailscale': 'Needs Tailscale', 'tailscale-off': 'Waiting for Tailscale', error: 'Could not start' };
+const BRIDGE_LABEL = { paused: 'Paused', off: 'Off', connected: 'On · Aria connected', waiting: 'On · waiting for Aria', 'no-tailscale': 'Needs Tailscale', 'tailscale-off': 'Waiting for Tailscale', error: 'Could not start' };
 function bridgeTrayItems() {
   const st = bridge.status();
   return [
-    { label: 'GUI Bridge: ' + (BRIDGE_LABEL[st.state] || st.state), enabled: false },
+    { label: 'GUI Bridge: ' + (BRIDGE_LABEL[st.paused ? 'paused' : st.state] || st.state), enabled: false },
     { label: 'Let Aria use this PC', type: 'checkbox', checked: st.enabled, click: (i) => { bridge.setEnabled(i.checked); if (i.checked && !st.hasToken) openSettings('bridge'); } },
+    ...(st.running ? [{ label: st.paused ? 'Resume GUI Bridge' : 'Pause GUI Bridge', click: () => bridge.setPaused(!st.paused) }] : []),
     ...(st.running || st.enabled ? [{ label: 'Stop GUI Bridge now (Ctrl+Alt+Shift+B)', click: () => bridge.kill() }] : []),
   ];
 }
@@ -652,7 +737,10 @@ function buildTrayMenu() {
     { label: 'Quit Aria', click: quitApp },
   ]);
   tray.setContextMenu(menu);
-  tray.setToolTip(bridge.isRunning() ? 'Aria — GUI Bridge is on' : 'Aria — Ctrl+Shift+A');
+  const bst = bridge.status();
+  tray.setToolTip(!bst.running ? 'Aria — Ctrl+Shift+A' : bst.paused ? 'Aria — GUI Bridge is paused' : bst.state === 'connected' ? 'Aria — GUI Bridge is on, Aria connected' : 'Aria — GUI Bridge is on, waiting for Aria');
+  const tone = !bst.running ? null : bst.state === 'connected' && !bst.paused ? 'good' : 'warn';
+  if (tone !== trayTone) { trayTone = tone; tray.setImage(trayIcon(tone)); }
 }
 
 // Global shortcuts (can be switched off in Aria Settings when they clash with other apps).
@@ -750,7 +838,13 @@ if (FLOW) {
     ipcMain.handle('aria:get-settings', () => ({ ...publicSettings(), version: app.getVersion(), installKind: installer.installKind() }));
     // Only our own windows may change settings.
     const ours = (e) => [win, quickWin, settingsWin].some((w) => w && !w.isDestroyed() && e.sender === w.webContents);
-    ipcMain.handle('aria:set-setting', (e, key, value) => { if (ours(e) && validSetting(key, value)) applySetting(key, value); return { ...publicSettings(), version: app.getVersion() }; });
+    ipcMain.handle('aria:set-setting', (e, key, value) => { if (ours(e) && !MAIN_ONLY.has(key) && validSetting(key, value)) applySetting(key, value); return { ...publicSettings(), version: app.getVersion() }; });
+    // The welcome tour's "Teach Aria about this app" box. Only the main window may give consent.
+    ipcMain.on('aria:teach-consent', (e, yes) => {
+      if (!win || win.isDestroyed() || e.sender !== win.webContents) return;
+      applySetting('teachAria', yes === true);
+      if (yes === true) setTimeout(maybeTeachAria, 1500);
+    });
     ipcMain.on('aria:open-settings', (e, section) => ours(e) && openSettings(typeof section === 'string' ? section : undefined));
     // Actions from the settings window only.
     ipcMain.handle('aria:settings-action', async (e, action) => {
@@ -848,6 +942,8 @@ ipcMain.on('aria:turn-done', (_e, secs) => {
       // Setup message for Aria: into the Muse message box for the user to review and send.
       insertIntoChat: (text) => { showWin(); setTimeout(() => { if (win && !win.isDestroyed()) win.webContents.send('aria:insert-text', text); }, 250); },
     });
+    // The installer or updater just put Tailscale on this PC: guide the user to sign in, once.
+    if (settings.tailscaleGuidePending) { applySetting('tailscaleGuidePending', false); setTimeout(() => bridge.onboardAfterInstall(), 4000); }
     if (!settings.startHidden) showSplash();
     createWindow();
     createTray();

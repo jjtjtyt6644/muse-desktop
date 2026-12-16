@@ -1019,33 +1019,96 @@ let B = null;
 const B_STATE = {
   off: ['', 'Off', 'Aria can\'t see or control this PC.'],
   'no-tailscale': ['bad', 'Needs Tailscale', 'Tailscale isn\'t installed. The bridge only listens on your private Tailscale address.'],
-  'tailscale-off': ['warn', 'Waiting for Tailscale', 'Tailscale is installed but not connected. Open it and sign in; the bridge starts by itself.'],
+  'tailscale-off': ['warn', 'Waiting for Tailscale', 'Tailscale is installed but not signed in. Open it and sign in; the bridge starts by itself.'],
   waiting: ['warn', 'Waiting for Aria', 'The bridge is on. Give Aria the address and token to connect.'],
   connected: ['good', 'On · Aria connected', 'Aria can ask to see your screen and act on it.'],
+  paused: ['warn', 'Paused', 'Aria stays connected, but every action is refused until you resume.'],
   error: ['bad', 'Couldn\'t start', ''],
 };
-const B_MODE = {
-  ask: 'You approve each click, keystroke and screenshot. Unanswered prompts are denied after 30 seconds',
-  session: 'You approve once; Aria then acts freely until the bridge is turned off',
-  always: 'Aria acts without asking while the bridge is on',
-};
 const B_ACTS = {
-  'no-tailscale': [['download-tailscale', 'Download Tailscale', 'primary'], ['recheck', 'I\'ve installed it']],
+  'no-tailscale': [['install-tailscale', 'Install Tailscale', 'primary'], ['download-tailscale', 'Get it from tailscale.com'], ['recheck', 'I\'ve installed it']],
   'tailscale-off': [['open-tailscale', 'Open Tailscale', 'primary'], ['recheck', 'Check again']],
-  waiting: [['send-setup', 'Send setup message to Aria', 'primary'], ['setup', 'Setup guide']],
+  waiting: [['send-setup', 'Send setup message to Aria', 'primary'], ['setup', 'Setup guide'], ['pause', 'Pause']],
+  connected: [['pause', 'Pause']],
+  paused: [['resume', 'Resume', 'primary']],
   error: [['recheck', 'Try again']],
 };
+const B_PRESET = {
+  supervised: 'You approve every screenshot, click and keystroke',
+  together: 'Aria looks freely and you approve mouse use once per session; typing, clipboard and opening things ask every time',
+  handsoff: 'Aria acts without asking. Risky actions still ask if that\'s on below',
+  custom: 'Your own mix, set below',
+};
+const B_KINDS = [
+  ['look', 'Look at the screen', 'Screenshots, reading text on screen, listing windows, waiting for changes'],
+  ['pointer', 'Use the mouse', 'Click, scroll, drag, move, bring a window to the front'],
+  ['keyboard', 'Use the keyboard', 'Type text, press and hold keys'],
+  ['clipboard', 'Use the clipboard', 'Read what you copied, or put text on it'],
+  ['open', 'Open apps and links', 'Start an app from the Start menu or open a web link'],
+];
+const B_RESULT = (r) => /^(approved|allowed)/.test(r) ? 'good' : /^(denied|blocked|refused|unauthorized|error)/.test(r) ? 'bad' : /^(paused|off|summary)/.test(r) ? 'warn' : '';
+const B_RESULT_LABEL = (r) => r.startsWith('allowed (no prompt)') ? 'Allowed' : r.startsWith('allowed (approved earlier') ? 'Allowed (session)' : r === 'approved (risky)' ? 'Approved · risky' : r.startsWith('error') ? 'Failed' : r.charAt(0).toUpperCase() + r.slice(1).replace(/ \(.*\)$/, '');
+let histItems = [];
+function histRow(e) {
+  const t = new Date(e.time);
+  const result = String(e.result || '');
+  return `<div class="hrow"><time title="${esc(t.toLocaleString())}">${t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</time>
+    <div class="w"><b title="${esc(e.summary)}">${esc(e.summary)}</b><span>${esc(e.endpoint)}${e.from ? ' · from ' + esc(e.from) : ''}${result.startsWith('error') ? ' · ' + esc(result.slice(7)) : ''}</span>
+    ${e.thumb ? `<img src="${e.thumb}" alt="Screenshot Aria took" data-full="${e.id}">` : ''}</div>
+    <span class="tag ${B_RESULT(result)}">${esc(B_RESULT_LABEL(result))}</span></div>`;
+}
+function renderHistory() {
+  const box = $('#b-hist');
+  if (!histItems.length) { box.innerHTML = '<div class="none">Nothing yet. Everything Aria asks to do shows up here.</div>'; return; }
+  let day = '', h = '';
+  for (const e of histItems) {
+    const d = new Date(e.time).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' });
+    if (d !== day) { day = d; h += `<div class="hday">${esc(d)}</div>`; }
+    h += histRow(e);
+  }
+  box.innerHTML = h;
+}
+const bAgo = (iso) => {
+  if (!iso) return '';
+  const s = Math.round((Date.now() - Date.parse(iso)) / 1000);
+  return s < 60 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : new Date(iso).toLocaleDateString();
+};
+let appSettings = {};
+function renderTeach() {
+  const s = appSettings;
+  $('#b-updmsg').checked = !!(s.teachAria && s.teachUpdates);
+  $('#b-updmsg').disabled = !s.teachAria;
+  $('#b-updmsg').closest('.sw').style.opacity = s.teachAria ? '' : '.45';
+  $('#b-updmsg-d').textContent = s.teachAria
+    ? 'After an update, Aria Desktop sends Aria one short note about what\'s new'
+    : 'Off because you didn\'t agree to teach Aria when you set up the app. Use Teach Aria above instead';
+  const failed = s.teachAria && !s.teachSent && s.teachAttempts >= 3;
+  $('#b-teach').classList.toggle('primary', failed);
+  $('#b-teach').closest('.item').querySelector('.d').textContent = failed
+    ? 'The automatic setup message couldn\'t be sent. This puts it in your chat box so you can send it'
+    : 'Puts a message in your chat box about this app\'s features and the bridge, for you to check and send';
+}
 function renderBridge(st) {
   if (!st) return;
   B = st;
-  const [tone, title, desc] = B_STATE[st.state] || B_STATE.off;
+  const key = st.paused ? 'paused' : st.state;
+  const [tone, title, desc] = B_STATE[key] || B_STATE.off;
   $('#b-dot').className = 'bdot ' + tone;
   $('#b-title').textContent = title;
-  $('#b-desc').textContent = st.state === 'error' ? st.error : st.state === 'connected' && st.lastClient ? `${desc} Last request from ${st.lastClient.ip} at ${new Date(st.lastClient.at).toLocaleTimeString()}.` : desc;
+  $('#b-desc').textContent = key === 'error' ? st.error : key === 'connected' && st.lastClient ? `${desc} Last request from ${st.lastClient.ip}, ${bAgo(st.lastClient.at)}.` : desc;
   $('#b-on').checked = !!st.enabled;
-  const acts = B_ACTS[st.state] || [];
-  $('#b-acts').hidden = !acts.length;
-  $('#b-acts').innerHTML = acts.map(([a, label, cls]) => `<button class="btn ${cls || ''}" data-bact="${a}">${label}</button>`).join('');
+  const ti = st.tailscaleInstall;
+  const acts = ti ? [] : B_ACTS[key] || [];
+  const box = $('#b-acts');
+  if (ti) {
+    const pct = ti.total ? Math.round((ti.got / ti.total) * 100) : 0;
+    const what = { download: ti.total ? `Downloading Tailscale… ${pct}%` : 'Downloading Tailscale…', verify: 'Checking it\'s signed by Tailscale Inc.…', install: 'Installing. Windows will ask for permission' }[ti.phase] || 'Working…';
+    box.hidden = false;
+    box.innerHTML = `<span class="d" style="color:var(--muted);font-size:12.5px">${esc(what)}</span><span class="bmeter"><i style="width:${ti.phase === 'download' ? pct : 100}%"></i></span>${ti.phase === 'download' ? '<button class="btn" data-bact="cancel-tailscale">Cancel</button>' : ''}`;
+  } else {
+    box.hidden = !acts.length;
+    box.innerHTML = acts.map(([a, label, cls]) => `<button class="btn ${cls || ''}" data-bact="${a}">${label}</button>`).join('');
+  }
   $('#b-addr').textContent = st.address || 'Not available until Tailscale is connected';
   $('#b-copy-addr').hidden = !st.address;
   if (document.activeElement !== $('#b-port')) $('#b-port').value = st.port;
@@ -1054,16 +1117,44 @@ function renderBridge(st) {
   tok.classList.toggle('hiddenTok', !st.token);
   $('#b-copy-token').hidden = !st.token;
   $('#b-regen').hidden = !st.hasToken;
-  $$('#b-mode button').forEach((b) => b.classList.toggle('on', b.dataset.m === st.approval));
-  $('#b-mode-d').textContent = B_MODE[st.approval];
+  const used = st.tokenLastUsed ? `Last used ${bAgo(st.tokenLastUsed)}.` : st.hasToken ? 'Not used yet.' : '';
+  $('#b-token-d').textContent = `Aria sends this with every request. Shown only here, and only until Aria restarts. ${used}`;
+  $$('#b-exp button').forEach((b) => b.classList.toggle('on', Number(b.dataset.d) === st.tokenDays));
+  $('#b-exp-d').textContent = st.tokenExpires
+    ? (Date.parse(st.tokenExpires) < Date.now() ? 'Expired. Make a new token so Aria can connect again' : `This token stops working on ${new Date(st.tokenExpires).toLocaleDateString()}`)
+    : 'After it expires, Aria gets "token expired" until you make a new one';
+  $('#b-test').disabled = !st.running;
+  $$('#b-preset button').forEach((b) => b.classList.toggle('on', b.dataset.p === st.preset));
+  $('#b-preset-d').textContent = B_PRESET[st.preset] || B_PRESET.custom;
+  $('#b-kinds').innerHTML = B_KINDS.map(([k, name, d]) => `<div class="item kind-row"><div class="txt"><b>${name}</b><span class="d">${d}</span></div>
+    <div class="seg" data-kind="${k}">${[['ask', 'Ask'], ['session', 'Ask once'], ['always', 'Don\'t ask']].map(([m, l]) => `<button data-m="${m}" class="${st.kinds[k] === m ? 'on' : ''}">${l}</button>`).join('')}</div></div>`).join('');
+  const loose = Object.values(st.kinds).filter((m) => m !== 'ask');
   const w = $('#b-warn');
-  w.hidden = st.approval === 'ask';
-  w.textContent = st.approval === 'always'
+  w.hidden = !loose.length;
+  w.textContent = loose.includes('always')
     ? 'Risky: Aria reads your screen, so a web page or email could contain text that tries to steer her. Without prompts, nothing stops a bad click. Use only while you watch.'
     : 'After you allow once, a web page or email Aria reads could steer her into actions you never see a prompt for. Turn the bridge off when you\'re done.';
-  $('#b-blocked').innerHTML = st.blocked.length
-    ? st.blocked.map((b) => `<span class="chip">${esc(b)}<button data-unblock="${esc(b)}" aria-label="Remove ${esc(b)}"><svg viewBox="0 0 10 10" width="8" height="8"><path d="M0 0l10 10M10 0L0 10" stroke="currentColor" stroke-width="1.5"/></svg></button></span>`).join('')
-    : '<span class="none">No apps blocked</span>';
+  $('#b-risky').checked = !!st.riskyAlwaysAsk;
+  $('#b-takeover').checked = !!st.takeoverPause;
+  if (document.activeElement !== $('#b-takeover-s')) $('#b-takeover-s').value = st.takeoverSecs;
+  $$('#b-appmode button').forEach((b) => b.classList.toggle('on', b.dataset.a === st.appMode));
+  const allow = st.appMode === 'allow';
+  $('#b-appmode-d').textContent = allow
+    ? 'Aria may only click and type in the apps listed. She can still see the whole screen, except blocked apps'
+    : 'No clicks or typing while a listed app is in front or under the pointer, and they\'re blacked out in screenshots. Aria\'s own windows are always off limits';
+  const list = allow ? st.allowed : st.blocked;
+  $('#b-list').innerHTML = list.length
+    ? list.map((b) => `<span class="chip">${esc(b)}<button data-unlist="${esc(b)}" aria-label="Remove ${esc(b)}"><svg viewBox="0 0 10 10" width="8" height="8"><path d="M0 0l10 10M10 0L0 10" stroke="currentColor" stroke-width="1.5"/></svg></button></span>`).join('')
+    : `<span class="none">${allow ? 'No apps allowed yet, so Aria can\'t click or type anywhere' : 'No apps blocked'}</span>`;
+  $('#b-add').placeholder = allow ? 'App to allow' : 'App to block';
+  $('#b-add').title = 'The program file name, like ' + (allow ? 'notepad.exe' : 'KeePass.exe');
+  $('#b-notif').checked = !!st.hideNotifications;
+  $$('#b-pos button').forEach((b) => b.classList.toggle('on', b.dataset.v === st.promptPosition));
+  $('#b-sound').checked = !!st.promptSound;
+  $('#b-live').checked = !!st.liveView;
+  $('#b-summary').checked = !!st.summary;
+  $('#b-send-setup').disabled = !st.address;
+  $('#b-setup-d').textContent = st.address ? 'The bridge address and how to connect. The token is never in it' : 'Available once Tailscale is connected and the bridge is on';
 }
 async function bridgeSet(patch, label) { renderBridge(await bridgeApi.set(patch)); if (label) toast(label); }
 function buildBridge() {
@@ -1078,7 +1169,7 @@ function buildBridge() {
     const a = btn.dataset.bact;
     const st = await bridgeApi.action(a);
     renderBridge(st);
-    const msg = { 'copy-address': 'Address copied', 'copy-token': 'Token copied', 'send-setup': 'Setup message added to your chat box. Check it, then send', stop: 'GUI Bridge stopped', recheck: 'Checked again' }[a];
+    const msg = { 'copy-address': 'Address copied', 'copy-token': 'Token copied', 'send-setup': 'Setup message added to your chat box. Check it, then send', stop: 'GUI Bridge stopped', recheck: 'Checked again', pause: 'Paused. Aria\'s actions are refused until you resume', resume: 'Resumed', 'cancel-tailscale': 'Cancelling…' }[a];
     if (msg) toast(msg, null, a === 'send-setup' ? 4000 : 0);
   });
   $('#b-regen').addEventListener('click', async (e) => {
@@ -1093,23 +1184,72 @@ function buildBridge() {
     if (!Number.isInteger(v) || v < 1024 || v > 65535) { toast('Port must be 1024 to 65535'); $('#b-port').value = B.port; return; }
     bridgeSet({ port: v }, 'Port set to ' + v);
   });
-  $$('#b-mode button').forEach((b) => b.addEventListener('click', () => bridgeSet({ approval: b.dataset.m }, 'Approval: ' + b.textContent)));
+  $$('#b-exp button').forEach((b) => b.addEventListener('click', () => bridgeSet({ tokenDays: Number(b.dataset.d) }, b.dataset.d === '0' ? 'Token never expires' : `Token expires ${b.dataset.d} days after it was made`)));
+  $('#b-test').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.classList.add('busy'); btn.textContent = 'Testing…';
+    const r = await bridgeApi.action('self-test');
+    btn.classList.remove('busy'); btn.textContent = 'Test connection';
+    const d = $('#b-test-d');
+    d.textContent = r.test.message;
+    d.style.color = r.test.ok ? 'var(--good)' : 'var(--bad)';
+    renderBridge(r);
+  });
+  $$('#b-preset button').forEach((b) => b.addEventListener('click', () => bridgeSet({ preset: b.dataset.p }, 'Preset: ' + b.textContent)));
+  $('#b-kinds').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-m]');
+    if (!b) return;
+    const k = b.closest('[data-kind]').dataset.kind;
+    bridgeSet({ kinds: { [k]: b.dataset.m } });
+  });
+  $('#b-risky').addEventListener('change', (e) => bridgeSet({ riskyAlwaysAsk: e.target.checked }, e.target.checked ? 'Risky actions always ask' : 'Risky actions follow your approval settings'));
+  $('#b-takeover').addEventListener('change', (e) => bridgeSet({ takeoverPause: e.target.checked }));
+  $('#b-takeover-s').addEventListener('change', (e) => {
+    const v = Number(e.target.value);
+    if (!Number.isInteger(v) || v < 2 || v > 30) { toast('Use 2 to 30 seconds'); e.target.value = B.takeoverSecs; return; }
+    bridgeSet({ takeoverSecs: v });
+  });
+  $$('#b-appmode button').forEach((b) => b.addEventListener('click', () => bridgeSet({ appMode: b.dataset.a }, b.dataset.a === 'allow' ? 'Aria may only control the apps you allow' : 'Aria may control any app except blocked ones')));
+  const listKey = () => (B.appMode === 'allow' ? 'allowed' : 'blocked');
   const add = () => {
     let v = $('#b-add').value.trim();
     if (!v) return;
     if (!/\.exe$/i.test(v)) v += '.exe';
-    if (!/^[\w .()+-]{1,80}\.exe$/i.test(v)) { toast('Use the program file name, like KeePass.exe'); return; }
+    if (!/^[\w .()+-]{1,80}\.exe$/i.test(v)) { toast('Use the program file name, like notepad.exe'); return; }
     $('#b-add').value = '';
-    bridgeSet({ blocked: [...B.blocked, v] }, v + ' blocked');
+    bridgeSet({ [listKey()]: [...B[listKey()], v] }, v + (listKey() === 'allowed' ? ' allowed' : ' blocked'));
   };
   $('#b-add-btn').addEventListener('click', add);
   $('#b-add').addEventListener('keydown', (e) => { if (e.key === 'Enter') add(); });
-  $('#b-blocked').addEventListener('click', (e) => {
-    const x = e.target.closest('[data-unblock]');
+  $('#b-list').addEventListener('click', (e) => {
+    const x = e.target.closest('[data-unlist]');
     if (!x) return;
-    const name = x.dataset.unblock, before = B.blocked;
-    bridgeSet({ blocked: before.filter((b) => b !== name) });
-    toast(name + ' unblocked', () => bridgeSet({ blocked: before }));
+    const k = listKey(), name = x.dataset.unlist, before = B[k];
+    bridgeSet({ [k]: before.filter((b) => b !== name) });
+    toast(name + ' removed', () => bridgeSet({ [k]: before }));
+  });
+  $('#b-notif').addEventListener('change', (e) => bridgeSet({ hideNotifications: e.target.checked }));
+  $$('#b-pos button').forEach((b) => b.addEventListener('click', () => bridgeSet({ promptPosition: b.dataset.v }, 'Prompts show in the ' + (b.dataset.v === 'center' ? 'centre' : 'corner'))));
+  $('#b-sound').addEventListener('change', (e) => bridgeSet({ promptSound: e.target.checked }));
+  $('#b-live').addEventListener('change', (e) => bridgeSet({ liveView: e.target.checked }, e.target.checked ? 'Aria\'s view shows after her next screenshot' : null));
+  $('#b-summary').addEventListener('change', (e) => bridgeSet({ summary: e.target.checked }));
+  $('#b-teach').addEventListener('click', async () => { await bridgeApi.action('teach'); toast('Message added to your chat box. Check it, then send', null, 4000); });
+  $('#b-send-setup').addEventListener('click', async () => { await bridgeApi.action('send-setup'); toast('Setup message added to your chat box. Check it, then send', null, 4000); });
+  $('#b-updmsg').addEventListener('change', async (e) => { appSettings = await api.setSetting('teachUpdates', e.target.checked); renderTeach(); });
+  $('#b-clear').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    if (btn.dataset.armed !== '1') { btn.dataset.armed = '1'; btn.textContent = 'Click again to clear'; setTimeout(() => { btn.dataset.armed = ''; btn.textContent = 'Clear'; }, 3000); return; }
+    btn.dataset.armed = ''; btn.textContent = 'Clear';
+    const r = await bridgeApi.action('clear-history');
+    histItems = r.history; renderHistory();
+    toast('Activity cleared');
+  });
+  $('#b-hist').addEventListener('click', (e) => {
+    const img = e.target.closest('img[data-full]');
+    if (!img) return;
+    $('#b-shot-img').src = img.src; $('#b-shot-box').hidden = false;
+    $('#b-shot-d').textContent = 'A small copy of a screenshot Aria took. Thumbnails are kept only until Aria Desktop closes';
+    $('#b-shot-box').scrollIntoView({ behavior: 'smooth', block: 'center' });
   });
   $('#b-shot').addEventListener('click', async (e) => {
     const btn = e.currentTarget;
@@ -1123,7 +1263,11 @@ function buildBridge() {
     btn.classList.remove('busy'); btn.textContent = 'Take test screenshot';
   });
   bridgeApi.onChange(renderBridge);
-  bridgeApi.status().then(renderBridge);
+  bridgeApi.onHistory((e) => { histItems.unshift(e); histItems = histItems.slice(0, 150); renderHistory(); });
+  bridgeApi.onTailscale((r) => toast(r.message, null, 6000));
+  bridgeApi.action('history').then((r) => { renderBridge(r); histItems = r.history || []; renderHistory(); });
+  api.getSettings().then((s) => { appSettings = s; renderTeach(); });
+  api.onChange((s) => { appSettings = s; renderTeach(); });
 }
 
 build();

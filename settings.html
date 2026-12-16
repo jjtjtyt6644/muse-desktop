@@ -166,6 +166,25 @@
   .chip button:hover { background: var(--surface-3); color: var(--bad); }
   .chips .none { color: var(--faint); font-size: 12.5px; }
   .bshot img { width: 100%; border-radius: 8px; border: 1px solid var(--border); display: block; }
+  .bmeter { height: 6px; border-radius: 6px; background: var(--bg); overflow: hidden; width: 180px; }
+  .bmeter i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s var(--ease); }
+  .kind-row .seg button { padding: 0 9px; }
+  .bnote { margin: 0 18px 14px; font-size: 12.5px; color: var(--muted); }
+  .bnote.ok { color: var(--good); } .bnote.bad { color: var(--bad); }
+  .hist { max-height: 420px; overflow-y: auto; padding: 4px 0; }
+  .hist .none { color: var(--faint); font-size: 12.5px; padding: 14px 18px; }
+  .hrow { display: grid; grid-template-columns: 64px 1fr auto; gap: 12px; align-items: center; padding: 8px 18px; }
+  .hrow + .hrow { border-top: 1px solid var(--border); }
+  .hrow time { font: 11.5px var(--mono); color: var(--faint); font-variant-numeric: tabular-nums; }
+  .hrow .w { min-width: 0; }
+  .hrow .w b { display: block; font-weight: 500; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hrow .w span { color: var(--faint); font-size: 11.5px; }
+  .hrow img { width: 96px; border-radius: 5px; border: 1px solid var(--border); display: block; margin-top: 6px; cursor: zoom-in; }
+  .tag { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); }
+  .tag.good { color: var(--good); border-color: color-mix(in srgb, var(--good) 30%, transparent); background: color-mix(in srgb, var(--good) 8%, transparent); }
+  .tag.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 30%, transparent); background: color-mix(in srgb, var(--bad) 8%, transparent); }
+  .tag.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 30%, transparent); background: color-mix(in srgb, var(--warn) 8%, transparent); }
+  .hday { padding: 10px 18px 2px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
 
   /* ---------- Appearance ---------- */
   section[data-sec="appearance"] { max-width: none; }
@@ -630,24 +649,57 @@
             <div class="ctl"><input class="num" id="b-port" inputmode="numeric" style="width:76px" aria-label="Port"><button class="btn" id="b-port-save">Apply</button></div></div>
           <div class="item"><div class="txt"><b>Token</b><span class="d" id="b-token-d">Aria sends this with every request. Shown only here, and only until Aria restarts</span></div>
             <div class="ctl"><code class="bcode secret" id="b-token">—</code><button class="btn" data-bact="copy-token" id="b-copy-token">Copy</button><button class="btn" id="b-regen">New token</button></div></div>
+          <div class="item"><div class="txt"><b>Token expires</b><span class="d" id="b-exp-d">After it expires, Aria gets "token expired" until you make a new one</span></div>
+            <div class="seg" id="b-exp"><button data-d="0">Never</button><button data-d="7">7 days</button><button data-d="30">30 days</button></div></div>
+          <div class="item"><div class="txt"><b>Connection test</b><span class="d" id="b-test-d">Checks the bridge answers on its Tailscale address and refuses requests without the token</span></div><button class="btn" id="b-test">Test connection</button></div>
         </div>
         <div class="group reveal">
           <div class="group-h"><h2>Approval</h2></div>
-          <div class="item"><div class="txt"><b>Before Aria acts</b><span class="d" id="b-mode-d"></span></div>
-            <div class="seg" id="b-mode"><button data-m="ask">Ask every action</button><button data-m="session">Ask once</button><button data-m="always">Don't ask</button></div></div>
+          <div class="item"><div class="txt"><b>Preset</b><span class="d" id="b-preset-d"></span></div>
+            <div class="seg" id="b-preset"><button data-p="supervised">Supervised</button><button data-p="together">Working together</button><button data-p="handsoff">Hands-off</button></div></div>
           <div class="bwarn" id="b-warn" hidden></div>
+          <div id="b-kinds"></div>
+          <div class="item"><div class="txt"><b>Risky actions always ask</b><span class="d">Win key shortcuts, Alt+F4, Task Manager, typing or Enter in a terminal, text that looks like a command, and opening system tools. Even in Don't ask</span></div>
+            <label class="sw"><input type="checkbox" id="b-risky" aria-label="Risky actions always ask"><span class="tr"></span><span class="kn"></span></label></div>
+          <div class="item"><div class="txt"><b>Wait when I use the PC</b><span class="d">If you move the mouse or type while Aria is working, she waits until you've been still for a few seconds</span></div>
+            <div class="ctl"><input class="num" id="b-takeover-s" inputmode="numeric" aria-label="Seconds to wait"><span class="d" style="color:var(--muted);font-size:12.5px">s</span>
+            <label class="sw"><input type="checkbox" id="b-takeover" aria-label="Wait when I use the PC"><span class="tr"></span><span class="kn"></span></label></div></div>
         </div>
         <div class="group reveal">
-          <div class="group-h"><h2>Blocked apps</h2></div>
-          <div class="item"><div class="txt"><b>Never control these</b><span class="d">No clicks or typing while one is in front or under the pointer, and they're blacked out in screenshots. Aria's own windows are always blocked</span></div></div>
-          <div class="item"><div class="chips" id="b-blocked"></div>
-            <div class="ctl"><input class="pick" type="text" id="b-add" placeholder="App.exe" spellcheck="false" style="min-width:0;width:170px" aria-label="App to block"><button class="btn" id="b-add-btn">Add</button></div></div>
+          <div class="group-h"><h2>Apps</h2></div>
+          <div class="item"><div class="txt"><b>Which apps Aria may control</b><span class="d" id="b-appmode-d"></span></div>
+            <div class="seg" id="b-appmode"><button data-a="block">All except blocked</button><button data-a="allow">Only allowed</button></div></div>
+          <div class="item"><div class="chips" id="b-list"></div>
+            <div class="ctl"><input class="pick" type="text" id="b-add" placeholder="App.exe" spellcheck="false" style="min-width:0;width:170px" aria-label="App"><button class="btn" id="b-add-btn">Add</button></div></div>
+          <div class="item"><div class="txt"><b>Hide notifications in screenshots</b><span class="d">Windows pop-ups and the notification centre are blacked out, so Aria doesn't see your messages</span></div>
+            <label class="sw"><input type="checkbox" id="b-notif" aria-label="Hide notifications in screenshots"><span class="tr"></span><span class="kn"></span></label></div>
+        </div>
+        <div class="group reveal">
+          <div class="group-h"><h2>While Aria works</h2></div>
+          <div class="item"><div class="txt"><b>Approval prompt position</b><span class="d">Answer with <kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>Y</kbd> to allow or <kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>N</kbd> to deny while it's open</span></div>
+            <div class="seg" id="b-pos"><button data-v="corner">Corner</button><button data-v="center">Centre</button></div></div>
+          <div class="item"><div class="txt"><b>Prompt sound</b><span class="d">A soft chime when Aria asks</span></div>
+            <label class="sw"><input type="checkbox" id="b-sound" aria-label="Prompt sound"><span class="tr"></span><span class="kn"></span></label></div>
+          <div class="item"><div class="txt"><b>Show Aria's view</b><span class="d">A small window with the last screenshot Aria took</span></div>
+            <label class="sw"><input type="checkbox" id="b-live" aria-label="Show Aria's view"><span class="tr"></span><span class="kn"></span></label></div>
+          <div class="item"><div class="txt"><b>Summary when she's done</b><span class="d">A notification like "Aria did 34 actions in 12 minutes" after two quiet minutes</span></div>
+            <label class="sw"><input type="checkbox" id="b-summary" aria-label="Summary when she's done"><span class="tr"></span><span class="kn"></span></label></div>
+        </div>
+        <div class="group reveal">
+          <div class="group-h"><h2>Teach Aria</h2></div>
+          <div class="item"><div class="txt"><b>Teach Aria about Aria Desktop</b><span class="d">Puts a message in your chat box about this app's features and the bridge, for you to check and send</span></div><button class="btn" id="b-teach">Teach Aria</button></div>
+          <div class="item"><div class="txt"><b>Send setup message</b><span class="d" id="b-setup-d">The bridge address and how to connect. The token is never in it</span></div><button class="btn" id="b-send-setup">Send setup message</button></div>
+          <div class="item"><div class="txt"><b>Tell Aria about updates</b><span class="d" id="b-updmsg-d">After an update, send Aria one short note about what's new. Only if you agreed to teach Aria when you set up the app</span></div>
+            <label class="sw"><input type="checkbox" id="b-updmsg" aria-label="Tell Aria about updates"><span class="tr"></span><span class="kn"></span></label></div>
+        </div>
+        <div class="group reveal">
+          <div class="group-h"><h2>Activity</h2><button class="btn quiet" data-bact="open-log">Open log file</button><button class="btn quiet" id="b-clear">Clear</button></div>
+          <div class="hist" id="b-hist"><div class="none">Nothing yet</div></div>
         </div>
         <div class="group reveal">
           <div class="group-h"><h2>Tools</h2></div>
           <div class="item"><div class="txt"><b>Test screenshot</b><span class="d" id="b-shot-d">See exactly what Aria would see, with blocked apps blacked out</span></div><button class="btn" id="b-shot">Take test screenshot</button></div>
           <div class="item bshot" id="b-shot-box" hidden><img id="b-shot-img" alt="Test screenshot"></div>
-          <div class="item"><div class="txt"><b>Activity log</b><span class="d">Every request, with time and whether you allowed it. Typed text is never saved, only its length</span></div><button class="btn" data-bact="open-log">Open log</button></div>
           <div class="item"><div class="txt"><b>Setup guide</b><span class="d">Tailscale and connecting Aria, step by step</span></div><button class="btn" data-bact="setup">Open guide</button></div>
           <div class="item"><div class="txt"><b>Stop now</b><span class="d">Kill switch: turns the bridge off at once. Also in the tray menu and on <kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>Shift</kbd><kbd>B</kbd></span></div><button class="btn danger" data-bact="stop">Stop GUI Bridge</button></div>
         </div>

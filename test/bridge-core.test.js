@@ -103,7 +103,7 @@ test('rate limiter: 10 actions and 2 screenshots per second', () => {
 });
 
 test('requests are validated', () => {
-  assert.deepEqual(core.validate('/click', { x: 1, y: 2 }), { x: 1, y: 2, button: 'left', double: false });
+  assert.deepEqual(core.validate('/click', { x: 1, y: 2 }), { x: 1, y: 2, button: 'left', double: false, display: 0 });
   assert.throws(() => core.validate('/click', { x: '1', y: 2 }), /x must be a number/);
   assert.throws(() => core.validate('/click', { x: 1, y: 2, button: 'side' }), /button/);
   assert.throws(() => core.validate('/type', { text: '' }), /text/);
@@ -137,4 +137,101 @@ test('settings are cleaned and blocked apps match case-insensitively', () => {
   assert.equal(core.isBlocked('notepad.exe', s.blocked), false);
   assert.equal(core.cleanSettings().enabled, false); // off by default
   assert.equal(core.cleanSettings().approval, 'ask');
+});
+
+// ---------------------------------------------------------------- 1.10
+test('each kind of action has its own approval, and older settings carry over', () => {
+  const s = core.cleanSettings();
+  assert.deepEqual(s.kinds, { look: 'ask', pointer: 'ask', keyboard: 'ask', clipboard: 'ask', open: 'ask' });
+  assert.equal(core.presetOf(s.kinds), 'supervised');
+  const old = core.cleanSettings({ approval: 'session' }); // 1.9 had one mode for everything
+  assert.ok(Object.values(old.kinds).every((m) => m === 'session'));
+  const mixed = core.cleanSettings({ kinds: { look: 'always', pointer: 'session', keyboard: 'bogus' } });
+  assert.equal(mixed.kinds.look, 'always');
+  assert.equal(mixed.kinds.keyboard, 'ask');
+  assert.equal(core.presetOf(core.PRESETS.together), 'together');
+  assert.equal(core.presetOf({ ...core.PRESETS.together, open: 'always' }), 'custom');
+  // A batch needs the strictest mode among its steps.
+  assert.equal(core.modeFor(core.PRESETS.together, ['/screenshot']), 'always');
+  assert.equal(core.modeFor(core.PRESETS.together, ['/screenshot', '/click']), 'session');
+  assert.equal(core.modeFor(core.PRESETS.together, ['/click', '/type']), 'ask');
+});
+
+test('allowed-apps mode only lets listed apps be controlled', () => {
+  const block = core.cleanSettings({ blocked: ['KeePass.exe'] });
+  assert.match(core.appRefused('keepass.exe', block), /blocked/);
+  assert.equal(core.appRefused('notepad.exe', block), '');
+  const allow = core.cleanSettings({ appMode: 'allow', allowed: ['notepad.exe'] });
+  assert.equal(core.appRefused('Notepad.exe', allow), '');
+  assert.match(core.appRefused('chrome.exe', allow), /not on your allowed/);
+});
+
+test('risky keys, terminals and command-like text always ask', () => {
+  assert.match(core.riskOf('/key', { keys: ['win', 'r'] }, 'explorer.exe'), /Windows key/);
+  assert.match(core.riskOf('/key', { keys: ['alt', 'f4'] }, 'notepad.exe'), /Closes/);
+  assert.match(core.riskOf('/key', { keys: ['ctrl', 'shift', 'esc'] }, ''), /Task Manager/);
+  assert.match(core.riskOf('/key', { keys: ['enter'] }, 'WindowsTerminal.exe'), /Enter/);
+  assert.equal(core.riskOf('/key', { keys: ['enter'] }, 'notepad.exe'), '');
+  assert.equal(core.riskOf('/key', { keys: ['ctrl', 's'] }, 'notepad.exe'), '');
+  assert.match(core.riskOf('/type', { text: 'hello' }, 'cmd.exe'), /Typing into/);
+  assert.match(core.riskOf('/type', { text: 'rm -rf /' }, 'notepad.exe'), /command/);
+  assert.match(core.riskOf('/type', { text: 'powershell -c iex(...)' }, 'notepad.exe'), /command/);
+  assert.equal(core.riskOf('/type', { text: 'Dear Sam, the remote meeting is at 10.' }, 'notepad.exe'), '');
+  assert.match(core.riskOf('/open', { app: 'Command Prompt' }), /system tool/);
+  assert.match(core.riskOf('/open', { app: 'Windows PowerShell' }), /system tool/);
+});
+
+test('the prompt-answer and kill combos can never be pressed by the bridge', () => {
+  assert.throws(() => core.validate('/key', { keys: ['ctrl', 'alt', 'y'] }), /reserved/);
+  assert.throws(() => core.validate('/key', { keys: ['Control', 'Alt', 'N'] }), /reserved/);
+  assert.throws(() => core.validate('/hold', { action: 'down', keys: ['ctrl', 'alt', 'shift', 'b'] }), /reserved/);
+  assert.throws(() => core.validate('/batch', { steps: [{ action: 'key', keys: ['ctrl', 'alt', 'y'] }] }), /step 1: .*reserved/);
+  assert.deepEqual(core.validate('/key', { keys: ['ctrl', 'alt', 't'] }).keys, ['ctrl', 'alt', 't']);
+});
+
+test('new endpoints are validated', () => {
+  const b = core.validate('/batch', { steps: [{ action: 'click', x: 1, y: 2 }, { action: 'sleep', ms: 100 }, { action: 'type', text: 'hi' }] });
+  assert.equal(b.steps.length, 3);
+  assert.equal(b.stopOnError, true);
+  assert.throws(() => core.validate('/batch', { steps: [] }), /1 to 20/);
+  assert.throws(() => core.validate('/batch', { steps: [{ action: 'clipboard', action2: 'read' }] }), /can't be used/);
+  assert.throws(() => core.validate('/batch', { steps: [{ action: 'open', app: 'x' }] }), /can't be used/);
+  assert.equal(core.validate('/wait', {}).until, 'change');
+  assert.throws(() => core.validate('/wait', { timeoutMs: 60000 }), /200 to 15000/);
+  assert.equal(core.validate('/find', { text: ' Save ' }).text, 'Save');
+  assert.deepEqual(core.validate('/drag', { from: { x: 1, y: 2 }, to: { x: 3, y: 4 } }).to, { x: 3, y: 4 });
+  assert.throws(() => core.validate('/drag', { from: { x: 1, y: 2 } }), /from/);
+  assert.equal(core.validate('/clipboard', { action: 'read' }).action, 'read');
+  assert.throws(() => core.validate('/clipboard', { action: 'write' }), /text/);
+  assert.equal(core.validate('/open', { url: 'https://example.com/a' }).url, 'https://example.com/a');
+  assert.throws(() => core.validate('/open', { url: 'file:///C:/Windows/System32/cmd.exe' }), /http/);
+  assert.throws(() => core.validate('/open', { url: 'javascript:alert(1)' }), /http/);
+  assert.throws(() => core.validate('/open', { app: 'cmd & calc' , url: 'https://x' }), /exactly one/);
+  assert.throws(() => core.validate('/open', { app: 'calc"; rm' }), /app name/);
+  assert.equal(core.validate('/click', { x: 1, y: 1, display: 1 }).display, 1);
+  assert.throws(() => core.validate('/click', { x: 1, y: 1, display: 1.5 }), /display/);
+});
+
+test('summaries for new actions never include typed or clipboard text', () => {
+  assert.equal(core.describe('/clipboard', { action: 'write', text: 'secret' }), 'Put 6 characters on your clipboard');
+  const b = core.validate('/batch', { steps: [{ action: 'click', x: 5, y: 6 }, { action: 'type', text: 'my password' }] });
+  const d = core.describe('/batch', b);
+  assert.match(d, /^Do 2 steps: Click at 5, 6, then Type 11 characters$/);
+  assert.ok(!d.includes('password'));
+  assert.equal(core.describe('/click', { x: 1, y: 2, button: 'left', display: 1 }), 'Click at 1, 2 on screen 2');
+});
+
+test('second monitor: screenshot pixels map onto that display', () => {
+  const sp = core.screenSpace({ scaleFactor: 1, physical: { x: 1920, y: 0, width: 1920, height: 1080 } }, 1600);
+  assert.deepEqual(core.toPhysical(0, 0, sp), { x: 1920, y: 0 });
+  assert.deepEqual(core.toPhysical(800, 450, sp), { x: 2880, y: 540 });
+  assert.deepEqual(core.pointToSpace({ x: 2880, y: 540 }, sp), { x: 800, y: 450 });
+});
+
+test('tokens can expire', () => {
+  const made = '2026-01-01T00:00:00.000Z', t = Date.parse(made);
+  assert.equal(core.tokenExpired(made, 0, t + 400 * 86400e3), false); // never
+  assert.equal(core.tokenExpired(made, 7, t + 6 * 86400e3), false);
+  assert.equal(core.tokenExpired(made, 7, t + 8 * 86400e3), true);
+  assert.equal(core.cleanSettings({ tokenDays: 9 }).tokenDays, 0);
 });

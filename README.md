@@ -178,19 +178,39 @@ every action. Off until you turn it on in **Settings → GUI Bridge**.
 > [!IMPORTANT]
 > **The GUI Bridge needs [Tailscale](https://tailscale.com/download/windows)** on your PC and on Aria's
 > computer. Tailscale is a free app that puts the two in a private network. The bridge listens only on
-> your private Tailscale address, never on your home network or the internet. When you turn it on,
-> Aria Desktop checks for Tailscale and walks you through whatever is missing.
+> your private Tailscale address, never on your home network or the internet. The installer can set
+> Tailscale up for you (optional, below), or Aria Desktop walks you through it when you turn the bridge on.
 
 <p align="center"><img src="docs/screenshots/bridge.jpg" alt="GUI Bridge setup guide, approval prompt and activity indicator" width="100%"></p>
 
 **Setting it up**
 
-1. Install Tailscale and sign in on your PC, with the same account Aria's computer uses
-2. Turn on **Settings → GUI Bridge**. Aria Desktop creates a token and shows you the bridge address
-3. Click **Send setup message to Aria**. It puts a ready-made message in your chat box with the address
-   (never the token) for you to check and send. Then give Aria the token yourself
-4. When Aria connects, Settings shows **On · Aria connected**. While she acts, a glowing border and an
-   **Aria is using your computer** bar with a Stop button stay on screen
+1. Install Tailscale. The Aria installer offers it as an optional, ticked checkbox (*Install Tailscale for
+   GUI Bridge*): it downloads the official installer from tailscale.com, checks that it's signed by
+   Tailscale Inc., and Windows asks for your permission. Untick it, decline the prompt or lose your
+   connection, and Aria installs anyway. Already have Tailscale? The checkbox is replaced by
+   *Tailscale already installed*. You can also install it later from **Settings → GUI Bridge**
+2. Sign in to Tailscale on your PC with the same account Aria's computer uses. Aria Desktop never signs
+   you in; on its first start after installing Tailscale it opens a guide: open Tailscale, sign in, check again
+3. Turn on **Settings → GUI Bridge**. Aria Desktop creates a token and shows you the bridge address
+4. Give Aria the address and token. If you ticked *Teach Aria about this app* in the welcome tour, Aria
+   already knows the bridge; otherwise click **Send setup message**. The token is never in any message:
+   paste it to Aria yourself
+5. When Aria connects, Settings shows **On · Aria connected** and the tray icon gets a mint dot (amber while
+   waiting or paused). While she acts, a glowing border, her last three actions and a bar with **Pause** and
+   **Stop** stay on screen
+
+**Teaching Aria about Aria Desktop**
+
+The welcome tour's last page has a checkbox, ticked by default: *Teach Aria about this app*. With it,
+Aria Desktop sends one setup message once you're signed in: what the app is, a link to this README (Aria
+is asked to read it rather than guess), the bridge address if it's on, and the rules she should follow.
+If it can't be sent (offline, not signed in yet, or you had your own text in the message box) it tries
+again on the next start, up to three times. After updates it sends one short note about what's new, which
+you can switch off in **Settings → GUI Bridge → Tell Aria about updates**. Skip the tour or untick the box
+and nothing is ever sent; **Teach Aria** in Settings puts the message in your chat box for you to send.
+
+Uninstalling Aria never removes Tailscale, since other apps and devices may use it.
 
 **Security model**
 
@@ -199,10 +219,13 @@ every action. Off until you turn it on in **Settings → GUI Bridge**.
 | **Off by default** | Nothing listens until you switch it on, and the kill switch turns it off for good |
 | **Tailscale only** | Binds to your `100.x` Tailscale address, never `0.0.0.0`. Requests from any other address are refused. No Tailscale address, no bridge |
 | **Token** | 32 random bytes, shown only in Aria Settings. Only a hash is saved. Every request without the exact token gets `401` |
-| **Your approval** | *Ask every action* (default), *Ask once* per session, or *Don't ask*. Prompts say what will happen in plain words ("Click at 820, 440") and deny by themselves after 30 seconds. The prompt can't take keyboard input, so a keystroke from the bridge can never approve itself |
-| **Blocked apps** | Password managers are blocked by default; add any app. No clicks or typing while one is in front or under the pointer, and it is blacked out in screenshots. Aria Desktop's own windows are always off limits |
+| **Your approval** | Set per kind of action: looking at the screen, the mouse, the keyboard, the clipboard and opening apps or links, each *Ask*, *Ask once* per session or *Don't ask*. Presets: **Supervised** (all ask, the default), **Working together** (looking is free, the mouse asks once, the rest ask every time) and **Hands-off**. Prompts say what will happen in plain words ("Click at 820, 440"), can chime, sit in the corner or centre, and deny by themselves after 30 seconds. Answer with <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Y</kbd> / <kbd>N</kbd>; the bridge can never press those, and the prompt can't take keyboard input |
+| **Risky actions always ask** | Even in *Don't ask*: Windows-key shortcuts, Alt+F4, Task Manager, Ctrl+Alt+Del, typing or Enter in a terminal, text that looks like a command (`powershell`, `rm -rf`, `del /f`…) and opening system tools |
+| **You come first** | Move the mouse or type while Aria works and she waits until you've been still for a few seconds (`409`). **Pause** keeps her connected but refuses everything (`423`) until you resume |
+| **Apps** | *All except blocked* (password managers blocked by default) or *Only allowed*, where Aria may only click and type in the apps you list. Blocked apps and Windows notifications are blacked out in screenshots. Aria Desktop's own windows are always off limits |
+| **Token expiry** | Optional: 7 or 30 days. Settings shows when it was last used |
 | **Kill switch** | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>, the tray menu, the Stop button on screen or in Settings. Stops at once, even mid-typing |
-| **Audit log** | Every request is added to `bridge-log.jsonl` with the time and your answer. Typed text is never saved, only how long it was, and neither is the token |
+| **Activity** | Every request is in **Settings → GUI Bridge → Activity**, with the time, your answer and a thumbnail of each screenshot (thumbnails stay in memory only), and in `bridge-log.jsonl`. Typed and clipboard text is never saved, only how long it was, and neither is the token. When Aria is done you get a summary like "Aria did 34 actions in 12 minutes" |
 | **Rate limits** | 10 actions and 2 screenshots per second |
 
 > [!WARNING]
@@ -218,24 +241,32 @@ All requests need `Authorization: Bearer <token>`. Bodies and responses are JSON
 
 | Endpoint | Body | Does |
 |---|---|---|
-| `GET /health` | | Version, bridge state, screen size, scale factor and screenshot size |
-| `POST /screenshot` | `{ quality?, maxWidth?, region?: {x,y,w,h}, window?: {titleContains} }` | JPEG as base64 (quality 70, max 1600 px wide by default), with `width`, `height` and where it sits on screen |
-| `POST /click` | `{ x, y, button?: "left"\|"right"\|"middle", double? }` | Click |
-| `POST /move` | `{ x, y }` | Move the pointer |
-| `POST /scroll` | `{ x, y, deltaY }` | Scroll; positive is down, 120 is one notch |
+| `GET /health` | | Version, bridge state, displays with their screenshot sizes |
+| `GET /manifest` | | What Aria Desktop is: features, hotkeys, every endpoint, the rules and this README's address. Read it on first connect |
+| `POST /screenshot` | `{ display?, quality?, maxWidth?, region?: {x,y,w,h}, window?: {titleContains}, cursor? }` | JPEG as base64 (quality 70, max 1600 px wide by default), with `width`, `height`, where it sits on screen, and `pointer`: where the mouse is and the window under it. The pointer is drawn as a ring unless `cursor: false` |
+| `POST /click` | `{ x, y, button?: "left"\|"right"\|"middle", double?, display? }` | Click (right-click opens context menus) |
+| `POST /move` | `{ x, y, display? }` | Move the pointer |
+| `POST /scroll` | `{ x, y, deltaY, deltaX?, display? }` | Scroll; positive is down, 120 is one notch |
+| `POST /drag` | `{ from: {x,y}, to: {x,y}, button?, durationMs?, display? }` | Drag and drop |
 | `POST /type` | `{ text }` | Type text as real keystrokes, any language or emoji (5000 characters max) |
 | `POST /key` | `{ keys: ["ctrl", "s"] }` | Key or combo: letters, digits, `enter`, `esc`, `tab`, arrows, `f1`–`f24`, `ctrl`, `shift`, `alt`, `win`… |
-| `POST /windows` | | Visible windows: title, process, bounds, focused |
+| `POST /hold` | `{ action: "down"\|"up"\|"release-all", keys? }` | Hold keys down (e.g. shift while clicking). Let go after 20 seconds, before any prompt and when the bridge stops |
+| `POST /windows` | | Visible windows: title, process, display, bounds, focused |
 | `POST /focus` | `{ titleContains }` | Bring a window to the front |
+| `POST /wait` | `{ until?: "change"\|"stable", timeoutMs?, region?, display? }` | Wait until the screen changes, or until it stops changing (a page finished loading) |
+| `POST /find` | `{ text?, region?, display? }` | Read text on screen with Windows' own on-device text recognition; returns each match with its box and centre. No `text` returns all lines |
+| `POST /clipboard` | `{ action: "read" }` or `{ action: "write", text }` | Read or set the clipboard (its own approval) |
+| `POST /open` | `{ app: "Notepad" }` or `{ url: "https://…" }` | Open a Start-menu app or an http(s) link |
+| `POST /batch` | `{ steps: [{ action: "click", x, y }, { action: "type", text }, { action: "key", keys: ["enter"] }, { action: "sleep", ms }], stopOnError? }` | Up to 20 steps with one approval. Steps: click, move, scroll, drag, type, key, hold, focus, screenshot, sleep |
 
-**Coordinates.** Send `x`/`y` in *screenshot pixels*: the size of a full-screen `/screenshot`, which is
-the primary screen scaled to at most `maxWidth` (1600 by default). The bridge converts them to
+**Coordinates.** Send `x`/`y` in *screenshot pixels*: the size of a full-screen `/screenshot` of that
+display (`display: 0` is the primary, see `/health`), scaled to at most `maxWidth` (1600 by default). The bridge converts them to
 physical pixels for any Windows scale setting. A 1920×1080 screen at 100%, 125% or 150% gives a
 1600×900 screenshot, and `(800, 450)` is always its centre. Region and window screenshots use the
 same scale and report their `x`/`y` offset, so add it to positions inside them.
 
-Errors come back as `{ "error", "message" }`: `401` wrong token, `403` denied or blocked app,
-`429` too fast, `503` bridge stopped.
+Errors come back as `{ "error", "message" }`: `401` wrong or expired token, `403` denied or blocked app,
+`409` the user is using the PC (wait and retry), `423` paused, `429` too fast, `503` bridge stopped.
 
 ```bash
 curl -H "Authorization: Bearer $TOKEN" http://100.x.y.z:47800/health
@@ -300,8 +331,10 @@ Packaging the installer on Linux or macOS needs [Wine](https://www.winehq.org/);
 | `main.js` | Main process: windows (main, quick chat, splash, settings, floating button), tray, hotkeys, screenshots, file paste, recovery, update checks |
 | `preload.js` | Injected into Muse in its own shadow DOM: Inspector, command palette, welcome tour, Aria button, shortcut sheet |
 | `appearance.js` | Appearance store: validates every setting, keeps your pictures and videos, themes, import and export, day/night schedule |
-| `bridge.js`, `bridge-core.js`, `bridge-win32.js` | GUI Bridge: the Tailscale-only HTTP server, approvals, audit log and kill switch; the pure logic (tokens, coordinates, rate limits); and Windows input and window calls through [koffi](https://koffi.dev) |
-| `bridge.html`, `bridge-page.js` | The approval prompt, setup guide and "Aria is using your computer" overlay |
+| `bridge.js`, `bridge-core.js`, `bridge-win32.js` | GUI Bridge: the Tailscale-only HTTP server, approvals, activity history, text recognition and kill switch; the pure logic (tokens, coordinates, risky actions, rate limits); and Windows input and window calls through [koffi](https://koffi.dev) |
+| `bridge.html`, `bridge-page.js` | The approval prompt, setup guide, "Aria is using your computer" overlay and Aria's view |
+| `tailscale.js` | Finds Tailscale, and installs it only when you ask: downloaded from tailscale.com and checked for Tailscale Inc.'s signature, never bundled |
+| `aria-facts.js` | One description of the app for the setup message, update notes and `/manifest` |
 | `appearance-page.js` | Runs in the Muse page: background, glass, colours and fonts, typing animations (drawn on a copy of the reply, so Muse's text is never changed) and the compatibility watcher |
 | `settings.html` / `settings.js` | The Aria Settings window, talking to the main process through a narrow `contextBridge` API |
 | `installer.js`, `flow.*` | Aria's own installer, updater and uninstaller in one animated window |

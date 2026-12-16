@@ -40,6 +40,10 @@ const GetCurrentThreadId = kernel32.func('uint32 __stdcall GetCurrentThreadId()'
 const OpenProcess = kernel32.func('void * __stdcall OpenProcess(uint32 access, bool inherit, uint32 pid)');
 const CloseHandle = kernel32.func('bool __stdcall CloseHandle(void *h)');
 const QueryFullProcessImageNameW = kernel32.func('bool __stdcall QueryFullProcessImageNameW(void *h, uint32 flags, void *buf, _Inout_ uint32 *size)');
+const LASTINPUTINFO = koffi.struct('ARIA_LASTINPUTINFO', { cbSize: 'uint32', dwTime: 'uint32' });
+const GetLastInputInfo = user32.func('bool __stdcall GetLastInputInfo(_Inout_ ARIA_LASTINPUTINFO *p)');
+const GetSystemMetrics = user32.func('int __stdcall GetSystemMetrics(int index)');
+const GetTickCount = kernel32.func('uint32 __stdcall GetTickCount()');
 const SetWindowDisplayAffinity = user32.func('bool __stdcall SetWindowDisplayAffinity(intptr_t hwnd, uint32 affinity)');
 const DwmGetWindowAttribute = dwmapi.func('long __stdcall DwmGetWindowAttribute(intptr_t hwnd, uint32 attr, _Out_ int *value, uint32 size)');
 
@@ -69,6 +73,34 @@ function click(x, y, button = 'left', double = false) {
   const one = [mouse(flags[0]), mouse(flags[1])];
   send(double ? one.concat(one) : one);
 }
+
+const BUTTONS = { left: [M.LEFTDOWN, M.LEFTUP], right: [M.RIGHTDOWN, M.RIGHTUP], middle: [M.MIDDLEDOWN, M.MIDDLEUP] };
+// Move through SendInput (absolute, whole virtual desktop) so apps that read raw mouse input see it, e.g. while dragging.
+function moveSmooth(x, y) {
+  const vx = GetSystemMetrics(76), vy = GetSystemMetrics(77), vw = GetSystemMetrics(78), vh = GetSystemMetrics(79);
+  const dx = Math.round(((x - vx) * 65535) / Math.max(1, vw - 1)), dy = Math.round(((y - vy) * 65535) / Math.max(1, vh - 1));
+  send([{ type: 0, u: { mi: { dx, dy, mouseData: 0, dwFlags: M.MOVE | 0x8000 | 0x4000, time: 0, dwExtraInfo: 0 } } }]); // ABSOLUTE | VIRTUALDESK
+}
+// Press at one point, glide to another, let go.
+async function drag(from, to, button = 'left', durationMs = 300) {
+  const b = BUTTONS[button];
+  if (!b) throw new Error('button must be left, right or middle');
+  moveTo(from.x, from.y);
+  await new Promise((r) => setTimeout(r, 40));
+  send([mouse(b[0])]);
+  try {
+    const steps = Math.max(4, Math.round(durationMs / 16));
+    for (let i = 1; i <= steps; i++) {
+      moveSmooth(from.x + ((to.x - from.x) * i) / steps, from.y + ((to.y - from.y) * i) / steps);
+      await new Promise((r) => setTimeout(r, durationMs / steps));
+    }
+    moveTo(to.x, to.y);
+    await new Promise((r) => setTimeout(r, 40));
+  } finally { send([mouse(b[1])]); }
+}
+
+// Milliseconds since the last keyboard or mouse input of any kind (real or injected).
+function idleMs() { const li = { cbSize: 8, dwTime: 0 }; GetLastInputInfo(li); return (GetTickCount() - li.dwTime) >>> 0; }
 
 // deltaY > 0 scrolls down, like a browser wheel event. 120 = one notch.
 function scroll(x, y, deltaY = 0, deltaX = 0) {
@@ -154,6 +186,22 @@ async function pressKeys(keys) {
   for (const st of steps) { send(st); await new Promise((r) => setTimeout(r, 8)); }
 }
 
+// Held keys (for /hold), so they can always be let go of when the bridge stops.
+const held = new Set();
+function holdKeys(keys, down) {
+  const vks = keys.map(vkOf);
+  const order = down ? vks : vks.slice().reverse();
+  send(order.map((v) => key(v, !down, EXTENDED.has(v))));
+  for (const v of vks) down ? held.add(v) : held.delete(v);
+}
+function releaseAll() {
+  if (!held.size) return 0;
+  const n = held.size;
+  try { send([...held].reverse().map((v) => key(v, true, EXTENDED.has(v)))); } catch {}
+  held.clear();
+  return n;
+}
+
 function title(hwnd) {
   const n = GetWindowTextLengthW(hwnd);
   if (n <= 0) return '';
@@ -191,19 +239,21 @@ function foreground() { const h = GetForegroundWindow(); return h ? info(h) : nu
 function windowAt(x, y) { const h = topLevel(WindowFromPoint({ x: Math.round(x), y: Math.round(y) })); return h ? info(h) : null; }
 
 // Visible, uncloaked, titled top-level windows, front to back (EnumWindows is z-ordered).
-function listWindows() {
+function listWindows(opts = {}) {
   const fg = GetForegroundWindow();
   const out = [];
   const cb = koffi.register((hwnd) => {
     try {
       if (!IsWindowVisible(hwnd) || cloaked(hwnd)) return true;
       const ex = Number(GetWindowLongPtrW(hwnd, -20));
-      if (ex & 0x80) return true; // WS_EX_TOOLWINDOW
+      const tool = (ex & 0x80) !== 0; // WS_EX_TOOLWINDOW
+      if (tool && !opts.includeTool) return true;
       const t = title(hwnd);
       if (!t) return true;
       const w = info(hwnd);
       if (!w.minimized && (w.bounds.width <= 0 || w.bounds.height <= 0)) return true;
       w.focused = hwnd === fg;
+      if (tool) w.tool = true;
       out.push(w);
     } catch { /* window went away mid-enumeration */ }
     return true;
@@ -232,4 +282,4 @@ function excludeFromCapture(handleBuffer) {
   return SetWindowDisplayAffinity(hwnd, 0x11);
 }
 
-module.exports = { excludeFromCapture, moveTo, cursor, click, scroll, typeText, pressKeys, vkOf, foreground, windowAt, listWindows, focus, info, INPUT_SIZE };
+module.exports = { excludeFromCapture, drag, moveSmooth, idleMs, holdKeys, releaseAll, heldCount: () => held.size, moveTo, cursor, click, scroll, typeText, pressKeys, vkOf, foreground, windowAt, listWindows, focus, info, INPUT_SIZE };

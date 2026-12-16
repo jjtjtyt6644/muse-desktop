@@ -51,6 +51,25 @@ function detectFlow() {
   return null;
 }
 
+// Tailscale for the GUI Bridge (optional): downloaded from tailscale.com only, never bundled.
+let tsMod = null;
+const tailscale = () => (tsMod || (tsMod = require('./tailscale')));
+let tsAbort = null;
+// Never throws, never fails the Aria install. Reports progress on the 'tailscale' step.
+async function installTailscaleStep() {
+  send({ step: 'tailscale', state: 'active' });
+  tsAbort = new AbortController();
+  const r = await tailscale().install({
+    signal: tsAbort.signal,
+    onStep: (d) => send({ step: 'tailscale', phase: d.phase, got: d.got, total: d.total, speed: d.speed, pct: d.total ? d.got / d.total : 0 }),
+  });
+  tsAbort = null;
+  flowState.tsResult = r;
+  const ok = r.result === 'installed' || r.result === 'already';
+  send({ step: 'tailscale', state: ok ? 'done' : 'skipped', note: r.message, result: r.result });
+  return r;
+}
+
 // ---------- small helpers ----------
 const run = (cmd, args, opts = {}) => new Promise((resolve) => {
   execFile(cmd, args, { windowsHide: true, ...opts }, (err, stdout) => resolve({ ok: !err, out: String(stdout || '') }));
@@ -263,9 +282,9 @@ const ours = (e) => flowWin && !flowWin.isDestroyed() && e.sender === flowWin.we
 
 function openFlow(mode, extra = {}) {
   flowState = { mode, version: app.getVersion(), ...extra };
-  if (flowWin && !flowWin.isDestroyed()) { flowWin.webContents.send('flow:reset', publicState()); flowWin.show(); flowWin.focus(); return flowWin; }
+  if (flowWin && !flowWin.isDestroyed()) { publicState().then((st) => { if (flowWin && !flowWin.isDestroyed()) flowWin.webContents.send('flow:reset', st); }); flowWin.show(); flowWin.focus(); return flowWin; }
   flowWin = new BrowserWindow({
-    width: 760, height: 500, resizable: false, maximizable: false, frame: false, show: false,
+    width: 760, height: mode === 'install' || mode === 'update' ? 540 : 500, resizable: false, maximizable: false, frame: false, show: false,
     backgroundColor: '#0d0f13', title: mode === 'uninstall' ? 'Uninstall Aria' : mode === 'update' ? 'Aria update' : 'Aria Setup',
     icon: path.join(__dirname, 'assets', isWin ? 'icon.ico' : 'icon.png'),
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: path.join(__dirname, 'preload-flow.js') },
@@ -282,9 +301,14 @@ function openFlow(mode, extra = {}) {
   return flowWin;
 }
 
-function publicState() {
+async function publicState() {
   const s = flowState;
+  // Is Tailscale here already? Asked once per window, for the install and update screens.
+  if ((s.mode === 'install' || s.mode === 'update') && !s.tailscale) {
+    try { const d = await tailscale().detect(); s.tailscale = { installed: !!d.installed }; } catch { s.tailscale = { installed: false }; }
+  }
   return {
+    tailscale: s.tailscale || null, tsAskDismissed: s.mode === 'update' ? !!(ctx.getSetting && ctx.getSetting('tailscaleAskDismissed')) : false,
     mode: s.mode, version: s.version, latest: s.latest, releaseUrl: s.releaseUrl, notes: s.notes, dir: s.dir || defaultDir(),
     kind: installKind(), existing: s.dir ? fs.existsSync(path.join(s.dir, EXE)) : fs.existsSync(path.join(defaultDir(), EXE)),
     canAuto: s.canAuto, releaseUrl: s.releaseUrl,
@@ -308,11 +332,12 @@ function setupIpc() {
     let dir = r.filePaths[0];
     if (path.basename(dir).toLowerCase() !== 'aria') dir = path.join(dir, 'Aria');
     flowState.dir = dir;
-    return publicState();
+    return await publicState();
   });
   ipcMain.handle('flow:install', (e, opts) => (ours(e) ? doInstall(opts || {}) : null));
   ipcMain.handle('flow:uninstall', (e, opts) => (ours(e) ? doUninstall(opts || {}) : null));
-  ipcMain.handle('flow:update', (e) => (ours(e) ? (flowState.mode === 'download' ? doDownload() : doUpdate()) : null));
+  ipcMain.handle('flow:update', (e, opts) => (ours(e) ? (flowState.mode === 'download' ? doDownload() : doUpdate(opts || {})) : null));
+  ipcMain.on('flow:cancel-tailscale', (e) => { if (ours(e) && tsAbort) tsAbort.abort(); });
   ipcMain.on('flow:skip', (e) => { if (ours(e)) { ctx.setSetting?.('skippedVersion', flowState.latest); flowWin.close(); } });
   ipcMain.on('flow:release', (e) => { if (ours(e) && flowState.releaseUrl) shell.openExternal(flowState.releaseUrl); });
   ipcMain.on('flow:launch', (e) => {
@@ -366,8 +391,14 @@ async function doInstall(opts) {
       await regAdd('NoRepair', 'REG_DWORD', 1);
     }
     send({ step: 'register', state: 'done' });
+    // Last, and optional: Aria is fully installed whatever happens here.
+    if (flowState.mode === 'install' && opts.tailscale === true) {
+      const r = await installTailscaleStep();
+      // Aria's next start guides the user to sign in to Tailscale (never signs in for them).
+      if (r.result === 'installed') ctx.writeUserSetting?.('tailscaleGuidePending', true);
+    }
     flowState.busy = false;
-    send({ done: true });
+    send({ done: true, tailscale: flowState.tsResult || null });
     if (flowState.mode === 'apply') setTimeout(() => { // updates relaunch on their own
       launchIndependent(exe).finally(() => app.exit(0));
     }, 1600);
@@ -427,7 +458,14 @@ async function doUninstall(opts) {
 // "Update" in the running app: start a separate updater process and close Aria
 // straight away. The updater shows its own window, downloads, verifies,
 // installs and reopens Aria.
-async function doUpdate() {
+async function doUpdate(opts = {}) {
+  if (opts.dontAsk === true) ctx.setSetting?.('tailscaleAskDismissed', true);
+  // Optional Tailscale first, in this window. Its outcome never blocks the update.
+  if (opts.tailscale === true && !flowState.tsResult) {
+    flowState.busy = true;
+    try { await installTailscaleStep(); } finally { flowState.busy = false; }
+    if (flowState.tsResult.result === 'installed') ctx.setSetting?.('tailscaleGuidePending', true);
+  }
   const kind = installKind();
   const asset = flowState.asset;
   if (!asset || !asset.digest || kind === 'dev') { if (flowState.releaseUrl) shell.openExternal(flowState.releaseUrl); return { ok: false, manual: true }; }
