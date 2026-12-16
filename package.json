@@ -11,6 +11,12 @@
       "installer.js",
       "appearance.js",
       "appearance-page.js",
+      "bridge.js",
+      "bridge-core.js",
+      "bridge-win32.js",
+      "bridge.html",
+      "bridge-page.js",
+      "preload-bridge.js",
       "flow.html",
       "flow.js",
       "settings.html",
@@ -19,7 +25,11 @@
       "offline.html",
       "offline.js",
       "assets/**",
-      "package.json"
+      "package.json",
+      "!node_modules/koffi/src/**",
+      "!node_modules/koffi/doc/**",
+      "!node_modules/koffi/vendor/**",
+      "!node_modules/koffi/build/koffi/!(win32_x64)/**"
     ],
     "nsis": {
       "allowToChangeInstallationDirectory": true,
@@ -39,9 +49,12 @@
       "target": [
         "portable"
       ]
-    }
+    },
+    "asarUnpack": [
+      "node_modules/koffi/build/koffi/win32_x64/**"
+    ]
   },
-  "description": "Unofficial Windows desktop app for Muse (muse.ai) with tray, global hotkeys, screenshot-to-chat and a live inspector",
+  "description": "Unofficial Windows desktop app for Muse (muse.ai) with tray, global hotkeys, screenshot-to-chat, a live inspector and an optional GUI Bridge",
   "devDependencies": {
     "@fontsource/cascadia-code": "^5.3.1",
     "@fontsource/inter": "^5.3.2",
@@ -54,12 +67,16 @@
   "name": "aria-desktop",
   "scripts": {
     "dist": "electron-builder --win portable --x64 && node scripts/make-setup.js",
-    "start": "electron ."
+    "start": "electron .",
+    "test": "node --test test/bridge-core.test.js"
   },
-  "version": "1.8.3",
+  "version": "1.9.0",
   "homepage": "https://github.com/jjtjtyt6644/muse-desktop",
   "repository": {
     "type": "git",
     "url": "https://github.com/jjtjtyt6644/muse-desktop.git"
+  },
+  "dependencies": {
+    "koffi": "^2.16.4"
   }
 }

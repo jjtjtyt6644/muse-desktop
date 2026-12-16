@@ -149,6 +149,24 @@
   .msg { min-height: 20px; margin-top: 4px; color: var(--muted); font-size: 12.5px; }
   .msg .ok { color: var(--good); } .msg .bad { color: var(--bad); } .msg .new { color: var(--accent); font-weight: 600; }
 
+  /* ---------- GUI Bridge ---------- */
+  .bdot { width: 10px; height: 10px; border-radius: 50%; background: var(--faint); flex: none; transition: background .22s var(--ease), box-shadow .22s var(--ease); }
+  .bdot.good { background: var(--good); box-shadow: 0 0 0 4px color-mix(in srgb, var(--good) 18%, transparent); }
+  .bdot.warn { background: var(--warn); box-shadow: 0 0 0 4px color-mix(in srgb, var(--warn) 16%, transparent); animation: bpulse 1.8s var(--ease) infinite; }
+  .bdot.bad { background: var(--bad); }
+  @keyframes bpulse { 50% { opacity: .45; } }
+  .bstat .item:first-child b { font: 600 15px var(--head); }
+  .b-acts { justify-content: flex-start; gap: 8px; padding-top: 0; min-height: 0; padding-bottom: 14px; border-top: 0 !important; padding-left: 44px; }
+  .bcode { font: 12px var(--mono); color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 7px; padding: 6px 9px; max-width: 290px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
+  .bcode.secret.hiddenTok { color: var(--faint); font-family: var(--ui); }
+  .bwarn { margin: 0 18px 14px; padding: 9px 12px; border-radius: 8px; font-size: 12.5px; color: var(--warn); background: color-mix(in srgb, var(--warn) 9%, transparent); border: 1px solid color-mix(in srgb, var(--warn) 25%, transparent); }
+  .chips { flex: 1; display: flex; gap: 6px; flex-wrap: wrap; min-width: 0; }
+  .chip { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 4px 0 10px; border-radius: 7px; background: var(--surface-2); border: 1px solid var(--border-2); font: 12px var(--mono); }
+  .chip button { width: 20px; height: 20px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); cursor: pointer; display: grid; place-items: center; }
+  .chip button:hover { background: var(--surface-3); color: var(--bad); }
+  .chips .none { color: var(--faint); font-size: 12.5px; }
+  .bshot img { width: 100%; border-radius: 8px; border: 1px solid var(--border); display: block; }
+
   /* ---------- Appearance ---------- */
   section[data-sec="appearance"] { max-width: none; }
   .look-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 16px; max-width: 860px; }
@@ -366,6 +384,7 @@
       <button class="nav" data-sec="appearance"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="m3 16 5-5 4 4 3-3 6 6"/><circle cx="15.5" cy="8.5" r="1.5"/></svg>Appearance</button>
       <button class="nav" data-sec="notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>Notifications</button>
       <button class="nav" data-sec="shortcuts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>Shortcuts</button>
+      <button class="nav" data-sec="bridge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/><path d="m10 8 4 2-4 2"/></svg>GUI Bridge</button>
       <button class="nav" data-sec="about"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>Updates &amp; About</button>
     </nav>
 
@@ -590,6 +609,48 @@
         <h1 class="reveal">Shortcuts</h1>
         <p class="sub reveal">Global shortcuts work from any app while Aria is running.</p>
         <div class="group reveal" id="keys"></div>
+      </section>
+
+      <section data-sec="bridge">
+        <h1 class="reveal">GUI Bridge</h1>
+        <p class="sub reveal">Let Aria see your screen and click or type on this PC, with your approval. It only works over Tailscale, a private network between your PC and Aria, so nobody else can reach it.</p>
+        <div class="group reveal bstat" id="b-stat">
+          <div class="item">
+            <span class="bdot" id="b-dot"></span>
+            <div class="txt"><b id="b-title">Off</b><span class="d" id="b-desc"></span></div>
+            <label class="sw"><input type="checkbox" id="b-on" aria-label="Let Aria use this PC"><span class="tr"></span><span class="kn"></span></label>
+          </div>
+          <div class="item b-acts" id="b-acts" hidden></div>
+        </div>
+        <div class="group reveal">
+          <div class="group-h"><h2>Connection</h2></div>
+          <div class="item"><div class="txt"><b>Address</b><span class="d">Where Aria reaches the bridge. Listens on your Tailscale address only, never on other networks</span></div>
+            <div class="ctl"><code class="bcode" id="b-addr">—</code><button class="btn" data-bact="copy-address" id="b-copy-addr">Copy</button></div></div>
+          <div class="item"><div class="txt"><b>Port</b><span class="d">1024 to 65535. Changing it restarts the bridge</span></div>
+            <div class="ctl"><input class="num" id="b-port" inputmode="numeric" style="width:76px" aria-label="Port"><button class="btn" id="b-port-save">Apply</button></div></div>
+          <div class="item"><div class="txt"><b>Token</b><span class="d" id="b-token-d">Aria sends this with every request. Shown only here, and only until Aria restarts</span></div>
+            <div class="ctl"><code class="bcode secret" id="b-token">—</code><button class="btn" data-bact="copy-token" id="b-copy-token">Copy</button><button class="btn" id="b-regen">New token</button></div></div>
+        </div>
+        <div class="group reveal">
+          <div class="group-h"><h2>Approval</h2></div>
+          <div class="item"><div class="txt"><b>Before Aria acts</b><span class="d" id="b-mode-d"></span></div>
+            <div class="seg" id="b-mode"><button data-m="ask">Ask every action</button><button data-m="session">Ask once</button><button data-m="always">Don't ask</button></div></div>
+          <div class="bwarn" id="b-warn" hidden></div>
+        </div>
+        <div class="group reveal">
+          <div class="group-h"><h2>Blocked apps</h2></div>
+          <div class="item"><div class="txt"><b>Never control these</b><span class="d">No clicks or typing while one is in front or under the pointer, and they're blacked out in screenshots. Aria's own windows are always blocked</span></div></div>
+          <div class="item"><div class="chips" id="b-blocked"></div>
+            <div class="ctl"><input class="pick" type="text" id="b-add" placeholder="App.exe" spellcheck="false" style="min-width:0;width:170px" aria-label="App to block"><button class="btn" id="b-add-btn">Add</button></div></div>
+        </div>
+        <div class="group reveal">
+          <div class="group-h"><h2>Tools</h2></div>
+          <div class="item"><div class="txt"><b>Test screenshot</b><span class="d" id="b-shot-d">See exactly what Aria would see, with blocked apps blacked out</span></div><button class="btn" id="b-shot">Take test screenshot</button></div>
+          <div class="item bshot" id="b-shot-box" hidden><img id="b-shot-img" alt="Test screenshot"></div>
+          <div class="item"><div class="txt"><b>Activity log</b><span class="d">Every request, with time and whether you allowed it. Typed text is never saved, only its length</span></div><button class="btn" data-bact="open-log">Open log</button></div>
+          <div class="item"><div class="txt"><b>Setup guide</b><span class="d">Tailscale and connecting Aria, step by step</span></div><button class="btn" data-bact="setup">Open guide</button></div>
+          <div class="item"><div class="txt"><b>Stop now</b><span class="d">Kill switch: turns the bridge off at once. Also in the tray menu and on <kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>Shift</kbd><kbd>B</kbd></span></div><button class="btn danger" data-bact="stop">Stop GUI Bridge</button></div>
+        </div>
       </section>
 
       <section data-sec="about">

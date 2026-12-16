@@ -10,6 +10,13 @@ contextBridge.exposeInMainWorld('aria', {
   openRelease: (url) => ipcRenderer.send('aria:open-url', url),
   onChange: (fn) => ipcRenderer.on('aria:settings-changed', (_e, s) => fn(s)),
   onSection: (fn) => ipcRenderer.on('aria:settings-section', (_e, id) => fn(id)),
+  // GUI Bridge
+  bridge: {
+    status: () => ipcRenderer.invoke('aria:bridge-status'),
+    set: (patch) => ipcRenderer.invoke('aria:bridge-set', patch),
+    action: (name, arg) => ipcRenderer.invoke('aria:bridge-action', name, arg),
+    onChange: (fn) => ipcRenderer.on('aria:bridge-changed', (_e, s) => fn(s)),
+  },
   // Appearance
   look: {
     get: () => ipcRenderer.invoke('aria:appearance-get'),

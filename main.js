@@ -9,6 +9,8 @@ const url = require('url');
 const fs = require('fs');
 const installer = require('./installer');
 const appearance = require('./appearance');
+const bridge = require('./bridge');
+const bridgeCore = require('./bridge-core');
 // Setup, uninstall and update-apply runs are the same build in a different mode.
 const FLOW = installer.detectFlow();
 // Development only: run a second copy with its own profile (never in the packaged app).
@@ -39,14 +41,17 @@ const DEFAULTS = { startWithWindows: false, floatingButton: false, keepAwake: fa
   startHidden: false, notifyDownloads: true, zoomLevel: 0, accent: '#b8f5d0', reduceMotion: false, showDock: true,
   globalHotkeys: true, spellcheck: true, hardwareAcceleration: true, miniWidth: 440,
   floatSize: 'medium', inspectorWidth: 400, hideTelemetry: true, confirmQuit: false, skippedVersion: '', welcomeSeen: false };
-let settings = { ...DEFAULTS };
+let settings = { ...DEFAULTS, bridge: bridgeCore.cleanSettings() };
 function loadSettings() {
   try {
     const saved = JSON.parse(fs.readFileSync(settingsFile(), 'utf8'));
     for (const [k, v] of Object.entries(saved)) if (validSetting(k, v)) settings[k] = v; // ignore tampered values
+    settings.bridge = bridgeCore.cleanSettings(saved.bridge); // GUI Bridge settings, validated by bridge-core
   } catch {}
   return settings;
 }
+// Everything except the GUI Bridge block, which only the Settings window's bridge page sees.
+const publicSettings = () => { const { bridge: _b, ...rest } = settings; return rest; };
 function saveSettings() { try { fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2)); } catch {} }
 // Startup entry is named "Aria" (older versions left Electron's default name, shown as "Electron").
 // The dev copy never touches it, so testing can't break the installed app's entry.
@@ -83,7 +88,7 @@ function applySetting(key, value) {
 }
 // Keep every surface in step: the page overlay, the settings window, the tray, the float button.
 function broadcastSettings() {
-  const payload = { ...settings, version: app.getVersion() };
+  const payload = { ...publicSettings(), version: app.getVersion() };
   for (const w of [win, quickWin, settingsWin, floatWin]) {
     if (w && !w.isDestroyed()) w.webContents.send('aria:settings-changed', payload);
   }
@@ -610,6 +615,15 @@ function createTray() {
   buildTrayMenu();
   tray.on('click', toggleWindow);
 }
+const BRIDGE_LABEL = { off: 'Off', connected: 'On · Aria connected', waiting: 'On · waiting for Aria', 'no-tailscale': 'Needs Tailscale', 'tailscale-off': 'Waiting for Tailscale', error: 'Could not start' };
+function bridgeTrayItems() {
+  const st = bridge.status();
+  return [
+    { label: 'GUI Bridge: ' + (BRIDGE_LABEL[st.state] || st.state), enabled: false },
+    { label: 'Let Aria use this PC', type: 'checkbox', checked: st.enabled, click: (i) => { bridge.setEnabled(i.checked); if (i.checked && !st.hasToken) openSettings('bridge'); } },
+    ...(st.running || st.enabled ? [{ label: 'Stop GUI Bridge now (Ctrl+Alt+Shift+B)', click: () => bridge.kill() }] : []),
+  ];
+}
 function buildTrayMenu() {
   const menu = Menu.buildFromTemplate([
     { label: 'Open Aria (Ctrl+Shift+A)', click: showWin },
@@ -627,6 +641,8 @@ function buildTrayMenu() {
     { label: 'Reload', click: () => win.webContents.reload() },
     { label: 'Open muse.ai in browser', click: () => shell.openExternal(HOME_URL) },
     { type: 'separator' },
+    ...bridgeTrayItems(),
+    { type: 'separator' },
     {
       label: 'Start with Windows', type: 'checkbox',
       checked: settings.startWithWindows,
@@ -636,11 +652,13 @@ function buildTrayMenu() {
     { label: 'Quit Aria', click: quitApp },
   ]);
   tray.setContextMenu(menu);
+  tray.setToolTip(bridge.isRunning() ? 'Aria — GUI Bridge is on' : 'Aria — Ctrl+Shift+A');
 }
 
 // Global shortcuts (can be switched off in Aria Settings when they clash with other apps).
 function registerShortcuts() {
   globalShortcut.unregisterAll();
+  bridge.registerKill(); // the GUI Bridge kill switch works even with global shortcuts off
   if (!settings.globalHotkeys) return;
   globalShortcut.register('Control+Shift+A', toggleWindow);
   globalShortcut.register('Control+Shift+S', screenshotToChat);
@@ -695,7 +713,8 @@ if (FLOW) {
     appearance.init({ getWin: () => win, getQuickWin: () => quickWin, getSettingsWin: () => settingsWin, onChange: () => { if (tray) buildTrayMenu(); } });
     // Allow web notifications + mic (voice notes) from muse.ai only.
     ses.setPermissionRequestHandler((_wc, permission, cb, details) => {
-      const ok = ['notifications', 'media'].includes(permission) && isInternal(details.requestingUrl || '');
+      // clipboard-sanitized-write = navigator.clipboard.writeText, used by Muse's "Copy code" buttons.
+      const ok = ['notifications', 'media', 'clipboard-sanitized-write'].includes(permission) && isInternal(details.requestingUrl || '');
       cb(ok);
     });
     // Inspector activity feed: log muse.ai/meta.ai requests (path only,
@@ -728,10 +747,10 @@ if (FLOW) {
     ipcMain.on('aria:screenshot', screenshotToChat);
     ipcMain.handle('aria:check-updates', () => fetchLatestRelease());
     ipcMain.on('aria:open-updater', (e) => { if ([win, settingsWin].some((w) => w && !w.isDestroyed() && e.sender === w.webContents)) checkForUpdates(true); });
-    ipcMain.handle('aria:get-settings', () => ({ ...settings, version: app.getVersion(), installKind: installer.installKind() }));
+    ipcMain.handle('aria:get-settings', () => ({ ...publicSettings(), version: app.getVersion(), installKind: installer.installKind() }));
     // Only our own windows may change settings.
     const ours = (e) => [win, quickWin, settingsWin].some((w) => w && !w.isDestroyed() && e.sender === w.webContents);
-    ipcMain.handle('aria:set-setting', (e, key, value) => (ours(e) && validSetting(key, value)) ? { ...applySetting(key, value), version: app.getVersion() } : { ...settings, version: app.getVersion() });
+    ipcMain.handle('aria:set-setting', (e, key, value) => { if (ours(e) && validSetting(key, value)) applySetting(key, value); return { ...publicSettings(), version: app.getVersion() }; });
     ipcMain.on('aria:open-settings', (e, section) => ours(e) && openSettings(typeof section === 'string' ? section : undefined));
     // Actions from the settings window only.
     ipcMain.handle('aria:settings-action', async (e, action) => {
@@ -752,7 +771,7 @@ if (FLOW) {
           for (const [k, v] of Object.entries(DEFAULTS)) applySetting(k, v);
           break;
       }
-      return { ...settings, version: app.getVersion() };
+      return { ...publicSettings(), version: app.getVersion() };
     });
     ipcMain.on('aria:open-url', (_e, url) => { if (typeof url === 'string' && /^https:\/\/github\.com\//.test(url)) shell.openExternal(url); });
     ipcMain.on('aria:float-click', (e) => { if (floatSender(e)) showWin(); });
@@ -820,6 +839,15 @@ ipcMain.on('aria:turn-done', (_e, secs) => {
     });
     ses.setSpellCheckerEnabled(!!settings.spellcheck);
     registerIdentity();
+    bridge.init({
+      getSettings: () => settings.bridge,
+      saveSettings: (b) => { settings.bridge = b; saveSettings(); },
+      getSettingsWin: () => settingsWin,
+      openSettings,
+      onChange: () => { if (tray) buildTrayMenu(); },
+      // Setup message for Aria: into the Muse message box for the user to review and send.
+      insertIntoChat: (text) => { showWin(); setTimeout(() => { if (win && !win.isDestroyed()) win.webContents.send('aria:insert-text', text); }, 250); },
+    });
     if (!settings.startHidden) showSplash();
     createWindow();
     createTray();

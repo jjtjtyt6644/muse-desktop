@@ -26,6 +26,7 @@ const KEYS = [
   [['Ctrl', '+ / − / 0'], 'Zoom in, out, reset'],
   [['Ctrl', 'F'], 'Find in page'],
   [['Ctrl', '/'], 'Shortcut list (in Aria)'],
+  [['Ctrl', 'Alt', 'Shift', 'B'], 'Stop the GUI Bridge (works even with shortcuts off)'],
 ];
 const STYLES = [['muse', 'Muse default'], ['fade', 'Fade up'], ['blur', 'Soft focus'], ['slide', 'Slide in'], ['rise', 'Rise'],
   ['ink', 'Ink'], ['glow', 'Glow'], ['word', 'Word by word'], ['type', 'Typewriter']];
@@ -1009,6 +1010,120 @@ function build() {
   api.onSection(show);
   addEventListener('resize', movePill);
   buildLook();
+  buildBridge();
+}
+
+// ------------------------------------------------------------------ GUI Bridge
+const bridgeApi = api.bridge;
+let B = null;
+const B_STATE = {
+  off: ['', 'Off', 'Aria can\'t see or control this PC.'],
+  'no-tailscale': ['bad', 'Needs Tailscale', 'Tailscale isn\'t installed. The bridge only listens on your private Tailscale address.'],
+  'tailscale-off': ['warn', 'Waiting for Tailscale', 'Tailscale is installed but not connected. Open it and sign in; the bridge starts by itself.'],
+  waiting: ['warn', 'Waiting for Aria', 'The bridge is on. Give Aria the address and token to connect.'],
+  connected: ['good', 'On · Aria connected', 'Aria can ask to see your screen and act on it.'],
+  error: ['bad', 'Couldn\'t start', ''],
+};
+const B_MODE = {
+  ask: 'You approve each click, keystroke and screenshot. Unanswered prompts are denied after 30 seconds',
+  session: 'You approve once; Aria then acts freely until the bridge is turned off',
+  always: 'Aria acts without asking while the bridge is on',
+};
+const B_ACTS = {
+  'no-tailscale': [['download-tailscale', 'Download Tailscale', 'primary'], ['recheck', 'I\'ve installed it']],
+  'tailscale-off': [['open-tailscale', 'Open Tailscale', 'primary'], ['recheck', 'Check again']],
+  waiting: [['send-setup', 'Send setup message to Aria', 'primary'], ['setup', 'Setup guide']],
+  error: [['recheck', 'Try again']],
+};
+function renderBridge(st) {
+  if (!st) return;
+  B = st;
+  const [tone, title, desc] = B_STATE[st.state] || B_STATE.off;
+  $('#b-dot').className = 'bdot ' + tone;
+  $('#b-title').textContent = title;
+  $('#b-desc').textContent = st.state === 'error' ? st.error : st.state === 'connected' && st.lastClient ? `${desc} Last request from ${st.lastClient.ip} at ${new Date(st.lastClient.at).toLocaleTimeString()}.` : desc;
+  $('#b-on').checked = !!st.enabled;
+  const acts = B_ACTS[st.state] || [];
+  $('#b-acts').hidden = !acts.length;
+  $('#b-acts').innerHTML = acts.map(([a, label, cls]) => `<button class="btn ${cls || ''}" data-bact="${a}">${label}</button>`).join('');
+  $('#b-addr').textContent = st.address || 'Not available until Tailscale is connected';
+  $('#b-copy-addr').hidden = !st.address;
+  if (document.activeElement !== $('#b-port')) $('#b-port').value = st.port;
+  const tok = $('#b-token');
+  tok.textContent = st.token || (st.hasToken ? 'Hidden. Make a new one to see it' : 'Created when you turn the bridge on');
+  tok.classList.toggle('hiddenTok', !st.token);
+  $('#b-copy-token').hidden = !st.token;
+  $('#b-regen').hidden = !st.hasToken;
+  $$('#b-mode button').forEach((b) => b.classList.toggle('on', b.dataset.m === st.approval));
+  $('#b-mode-d').textContent = B_MODE[st.approval];
+  const w = $('#b-warn');
+  w.hidden = st.approval === 'ask';
+  w.textContent = st.approval === 'always'
+    ? 'Risky: Aria reads your screen, so a web page or email could contain text that tries to steer her. Without prompts, nothing stops a bad click. Use only while you watch.'
+    : 'After you allow once, a web page or email Aria reads could steer her into actions you never see a prompt for. Turn the bridge off when you\'re done.';
+  $('#b-blocked').innerHTML = st.blocked.length
+    ? st.blocked.map((b) => `<span class="chip">${esc(b)}<button data-unblock="${esc(b)}" aria-label="Remove ${esc(b)}"><svg viewBox="0 0 10 10" width="8" height="8"><path d="M0 0l10 10M10 0L0 10" stroke="currentColor" stroke-width="1.5"/></svg></button></span>`).join('')
+    : '<span class="none">No apps blocked</span>';
+}
+async function bridgeSet(patch, label) { renderBridge(await bridgeApi.set(patch)); if (label) toast(label); }
+function buildBridge() {
+  $('#b-on').addEventListener('change', async (e) => {
+    const on = e.target.checked;
+    await bridgeSet({ enabled: on }, on ? 'GUI Bridge on' : 'GUI Bridge off');
+  });
+  // Action buttons are re-rendered, so listen on the section.
+  $('section[data-sec="bridge"]').addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-bact]');
+    if (!btn) return;
+    const a = btn.dataset.bact;
+    const st = await bridgeApi.action(a);
+    renderBridge(st);
+    const msg = { 'copy-address': 'Address copied', 'copy-token': 'Token copied', 'send-setup': 'Setup message added to your chat box. Check it, then send', stop: 'GUI Bridge stopped', recheck: 'Checked again' }[a];
+    if (msg) toast(msg, null, a === 'send-setup' ? 4000 : 0);
+  });
+  $('#b-regen').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    if (btn.dataset.armed !== '1') { btn.dataset.armed = '1'; btn.textContent = 'Click again: Aria will need the new one'; setTimeout(() => { btn.dataset.armed = ''; btn.textContent = 'New token'; }, 3500); return; }
+    btn.dataset.armed = ''; btn.textContent = 'New token';
+    renderBridge(await bridgeApi.action('regenerate'));
+    toast('New token made. The old one stops working now');
+  });
+  $('#b-port-save').addEventListener('click', () => {
+    const v = Number($('#b-port').value);
+    if (!Number.isInteger(v) || v < 1024 || v > 65535) { toast('Port must be 1024 to 65535'); $('#b-port').value = B.port; return; }
+    bridgeSet({ port: v }, 'Port set to ' + v);
+  });
+  $$('#b-mode button').forEach((b) => b.addEventListener('click', () => bridgeSet({ approval: b.dataset.m }, 'Approval: ' + b.textContent)));
+  const add = () => {
+    let v = $('#b-add').value.trim();
+    if (!v) return;
+    if (!/\.exe$/i.test(v)) v += '.exe';
+    if (!/^[\w .()+-]{1,80}\.exe$/i.test(v)) { toast('Use the program file name, like KeePass.exe'); return; }
+    $('#b-add').value = '';
+    bridgeSet({ blocked: [...B.blocked, v] }, v + ' blocked');
+  };
+  $('#b-add-btn').addEventListener('click', add);
+  $('#b-add').addEventListener('keydown', (e) => { if (e.key === 'Enter') add(); });
+  $('#b-blocked').addEventListener('click', (e) => {
+    const x = e.target.closest('[data-unblock]');
+    if (!x) return;
+    const name = x.dataset.unblock, before = B.blocked;
+    bridgeSet({ blocked: before.filter((b) => b !== name) });
+    toast(name + ' unblocked', () => bridgeSet({ blocked: before }));
+  });
+  $('#b-shot').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.classList.add('busy'); btn.textContent = 'Capturing…';
+    try {
+      const r = await bridgeApi.action('test-shot');
+      $('#b-shot-img').src = r.preview;
+      $('#b-shot-box').hidden = false;
+      $('#b-shot-d').textContent = `${r.previewSize} screenshot pixels. ${r.previewNote || 'Nothing was blacked out.'}`;
+    } catch { toast('Screenshot failed'); }
+    btn.classList.remove('busy'); btn.textContent = 'Take test screenshot';
+  });
+  bridgeApi.onChange(renderBridge);
+  bridgeApi.status().then(renderBridge);
 }
 
 build();
