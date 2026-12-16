@@ -37,7 +37,7 @@ const DEFAULTS = { startWithWindows: false, floatingButton: false, keepAwake: fa
   alwaysOnTop: false, closeToTray: true, notifyTurnDone: true, autoUpdateCheck: true,
   startHidden: false, notifyDownloads: true, zoomLevel: 0, accent: '#b8f5d0', reduceMotion: false, showDock: true,
   globalHotkeys: true, spellcheck: true, hardwareAcceleration: true, miniWidth: 440,
-  floatSize: 'medium', inspectorWidth: 400, hideTelemetry: true, confirmQuit: false, skippedVersion: '' };
+  floatSize: 'medium', inspectorWidth: 400, hideTelemetry: true, confirmQuit: false, skippedVersion: '', welcomeSeen: false };
 let settings = { ...DEFAULTS };
 function loadSettings() {
   try {
@@ -114,7 +114,7 @@ function openSettings(section) {
   settingsWin = new BrowserWindow({
     width: 1000, height: 720, minWidth: 780, minHeight: 540,
     title: 'Aria Settings', icon: WIN_ICON, frame: false, show: false,
-    backgroundColor: '#0b0e11', autoHideMenuBar: true,
+    backgroundColor: '#0b0e11', autoHideMenuBar: false,
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true,
       preload: path.join(__dirname, 'preload-settings.js') },
   });
@@ -202,7 +202,7 @@ function toggleQuickChat() {
     quickWin = new BrowserWindow({
       width: 440, height: 600,
       x: workArea.x + workArea.width - 460, y: workArea.y + 20,
-      title: 'Aria Quick Chat', icon: WIN_ICON, autoHideMenuBar: true,
+      title: 'Aria Quick Chat', icon: WIN_ICON, autoHideMenuBar: false,
       alwaysOnTop: true, skipTaskbar: true, backgroundColor: '#111111',
       webPreferences: { partition: 'persist:aria', contextIsolation: true,
         nodeIntegration: false, sandbox: true, preload: path.join(__dirname, 'preload.js') },
@@ -426,6 +426,8 @@ function watchForBrokenPage() {
 
 function createWindow() {
   const s = loadState();
+  const titlebar = process.platform === 'win32' && appearance.titlebarWanted();
+  appearance.setTitlebarActive(titlebar);
   win = new BrowserWindow({
     width: s.width || 1280,
     height: s.height || 860,
@@ -433,8 +435,10 @@ function createWindow() {
     minWidth: 380, minHeight: 500,
     title: 'Aria',
     icon: WIN_ICON,
-    autoHideMenuBar: true,
+    autoHideMenuBar: false,
     backgroundColor: '#111111',
+    // Appearance → "Picture behind the title bar": Muse draws under a see-through title bar.
+    ...(titlebar ? { titleBarStyle: 'hidden', titleBarOverlay: { color: '#00000000', symbolColor: '#e8ecef', height: 32 } } : {}),
     show: false, // revealMain() shows it once the page is ready
     webPreferences: {
       partition: 'persist:aria',
@@ -559,6 +563,7 @@ function buildTrayMenu() {
     { label: 'Mini mode (Ctrl+Shift+M)', click: toggleMini },
     { label: 'Inspector (Ctrl+Shift+T)', click: () => { showWin(); win.webContents.send('aria:toggle-inspector'); } },
     { label: 'Command palette (Ctrl+Shift+K)', click: () => { showWin(); win.webContents.send('aria:palette'); } },
+    { label: 'Show background', type: 'checkbox', checked: !appearance.isHidden(), click: (i) => appearance.setHidden(!i.checked) },
     { label: 'Always on top (Ctrl+Shift+P)', click: () => win.setAlwaysOnTop(!win.isAlwaysOnTop(), 'floating') },
     { label: 'Reload', click: () => win.webContents.reload() },
     { label: 'Open muse.ai in browser', click: () => shell.openExternal(HOME_URL) },
@@ -611,13 +616,16 @@ if (FLOW) {
   app.on('second-instance', showWin);
   loadSettings();
   if (!settings.hardwareAcceleration) app.disableHardwareAcceleration();
+  // No File/Edit/View bar in any Aria window, not even when Alt is pressed. Its
+  // keyboard shortcuts (copy, paste, undo) keep working.
+  app.on('browser-window-created', (_e, w) => w.setMenuBarVisibility(false));
   app.whenReady().then(() => {
     try { migrateStartup(); } catch {}
     const ses = session.fromPartition('persist:aria');
     ses.setUserAgent(UA);
     // Appearance runs in the Muse page next to preload.js.
     ses.setPreloads([path.join(__dirname, 'appearance-page.js')]);
-    appearance.init({ getWin: () => win, getQuickWin: () => quickWin, getSettingsWin: () => settingsWin });
+    appearance.init({ getWin: () => win, getQuickWin: () => quickWin, getSettingsWin: () => settingsWin, onChange: () => { if (tray) buildTrayMenu(); } });
     // Allow web notifications + mic (voice notes) from muse.ai only.
     ses.setPermissionRequestHandler((_wc, permission, cb, details) => {
       const ok = ['notifications', 'media'].includes(permission) && isInternal(details.requestingUrl || '');

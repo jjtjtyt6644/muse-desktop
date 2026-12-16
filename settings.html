@@ -151,31 +151,37 @@
 
   /* ---------- Appearance ---------- */
   section[data-sec="appearance"] { max-width: none; }
-  .look-top { position: sticky; top: -26px; z-index: 5; background: var(--bg); margin: -26px -32px 0; padding: 26px 32px 0; }
-  .look-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
+  .look-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 16px; max-width: 860px; }
   .look-head .t { flex: 1; }
   .look-head .sub { margin: 0; }
+  /* Preview and tabs stay pinned while the settings scroll */
+  .look-top { position: sticky; top: -26px; z-index: 5; background: var(--bg); margin: 0 -32px; padding: 0; }
 
   /* Preview spans the full content width */
-  .pv { position: relative; height: 232px; margin: 0 -32px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); overflow: hidden; isolation: isolate; background: #181819; }
-  .pv-media { position: absolute; inset: 0; background-position: center; background-repeat: no-repeat; z-index: -3; transition: filter .25s var(--ease); }
-  .pv-media.drift { animation: drift 70s ease-in-out infinite alternate; }
-  @keyframes drift { from { transform: scale(1.06) translate(-1.2%, -1%); } to { transform: scale(1.1) translate(1.2%, 1%); } }
-  .pv video { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -3; }
+  .pv { position: relative; height: 172px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); overflow: hidden; isolation: isolate; background: #181819; }
+  .pv-stage { position: absolute; left: 0; right: 0; top: 50%; overflow: hidden; z-index: -3; transition: filter .25s var(--ease); }
+  .pv-stage.drift { animation: drift 70s ease-in-out infinite alternate; }
+  @keyframes drift { from { transform: translateY(-50%) scale(1.06) translate(-1.2%, -1%); } to { transform: translateY(-50%) scale(1.1) translate(1.2%, 1%); } }
+  .pv-stage:not(.drift) { transform: translateY(-50%); }
+  .pv-pic, .fpic { position: absolute; left: 50%; top: 50%; background-repeat: no-repeat; }
+  .pv-pic video, .fpic video { position: absolute; display: block; }
   .pv-dim { position: absolute; inset: 0; background: #181819; z-index: -2; transition: opacity .25s var(--ease); }
-  .pv-rail { position: absolute; left: 0; top: 0; bottom: 0; width: 56px; border-right: 1px solid rgba(255,255,255,.05); display: flex; flex-direction: column; align-items: center; gap: 12px; padding-top: 16px; }
+  .pv-rail { position: absolute; left: 0; top: 0; bottom: 0; width: 56px; border-right: 1px solid rgba(255,255,255,.05); display: flex; flex-direction: column; align-items: center; gap: 12px; padding-top: 16px; transition: background .25s var(--ease); }
   .pv-rail i { width: 24px; height: 24px; border-radius: 8px; background: rgba(255,255,255,.07); }
   .pv-rail i:first-child { background: rgba(255,255,255,.14); }
-  .pv-chat { position: absolute; left: 56px; right: 0; top: 0; bottom: 0; display: flex; flex-direction: column; justify-content: flex-end; padding: 14px 0 14px; }
-  .pv-col { width: var(--pv-width, 62%); margin: 0 auto; display: flex; flex-direction: column; gap: 9px; transition: width .25s var(--ease); font-size: calc(13px * var(--pv-scale, 1)); line-height: 1.55; color: #ececec; }
-  .pv-user { align-self: flex-end; max-width: 70%; padding: 7px 13px; border-radius: 18px; background: #2f2f31; }
-  .pv-agent { padding: 10px 14px; border-radius: 18px; min-height: 60px; background: var(--pv-panel, #1f1f20); }
+  .pv-chat { position: absolute; left: 56px; right: 0; top: 0; bottom: 0; display: flex; flex-direction: column; justify-content: flex-end; padding: 12px 0 12px; }
+  .pv-col { width: var(--pv-width, 62%); margin: 0 auto; display: flex; flex-direction: column; gap: 8px; transition: width .25s var(--ease); font-size: calc(13px * var(--pv-scale, 1)); line-height: 1.55; color: #ececec; }
+  .pv-user { align-self: flex-end; max-width: 70%; padding: 6px 13px; border-radius: 18px; background: #2f2f31; }
+  .pv-agent { padding: 9px 14px; border-radius: 18px; min-height: 58px; background: var(--pv-panel, #1f1f20); }
   .pv-glass .pv-agent, .pv-glass .pv-composer { backdrop-filter: blur(var(--pv-pblur, 14px)) saturate(1.2); }
-  .pv-composer { height: 38px; border-radius: 19px; background: var(--pv-panel2, rgba(56,56,56,.8)); display: flex; align-items: center; padding: 0 5px 0 15px; color: #8e8e93; font-size: 12.5px; }
-  .pv-composer .send { margin-left: auto; width: 28px; height: 28px; border-radius: 50%; background: var(--pv-accent, #fff); display: grid; place-items: center; color: #111; }
+  .pv-composer { height: 36px; border-radius: 18px; background: var(--pv-panel2, rgba(56,56,56,.8)); display: flex; align-items: center; padding: 0 5px 0 15px; color: #8e8e93; font-size: 12.5px; }
+  .pv-composer .send { margin-left: auto; width: 26px; height: 26px; border-radius: 50%; background: var(--pv-accent, #fff); display: grid; place-items: center; color: #111; }
   .pv-composer .send svg { width: 14px; height: 14px; }
   .pv-agent a { color: var(--pv-accent, #4b93ff); text-decoration: none; }
-  .pv-label { position: absolute; right: 12px; top: 10px; font: 500 11px var(--ui); color: rgba(255,255,255,.55); letter-spacing: .02em; }
+  .pv-label { position: absolute; left: 68px; top: 10px; font: 600 11px var(--ui); color: rgba(255,255,255,.85); letter-spacing: .02em; background: rgba(0,0,0,.5); padding: 3px 8px; border-radius: 999px; backdrop-filter: blur(6px); }
+  .item.off { opacity: .4; pointer-events: none; transition: opacity .2s var(--ease); }
+  .theme .sw2.blank { background: linear-gradient(90deg, #202022 0 22%, #181819 22%) !important; }
+  .theme .sw2.blank::after { content: ''; position: absolute; left: 34%; right: 12%; bottom: 14px; height: 10px; border-radius: 5px; background: #2a2a2c; }
   /* Preview typing styles (same as in Muse) */
   .pv-agent .aw { animation-duration: var(--pv-dur, 380ms); animation-timing-function: var(--ease); animation-fill-mode: both; }
   .fx-fade .aw { position: relative; animation-name: fade; }
@@ -190,7 +196,7 @@
   @keyframes show { from { opacity: 0; } to { opacity: 1; } }
   @keyframes blink { 0% { opacity: 1; } 50% { opacity: 0; } }
 
-  .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); margin: 0 -32px 18px; padding: 0 24px; background: var(--bg); }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: 0 0 18px; padding: 0 22px; background: var(--bg); }
   .tab { border: 0; background: transparent; color: var(--muted); padding: 11px 10px 12px; font-weight: 600; font-size: 13px; position: relative; cursor: pointer; transition: color .16s var(--ease); display: inline-flex; align-items: center; gap: 6px; }
   .tab:hover { color: var(--text); }
   .tab.on { color: var(--text); }
@@ -200,6 +206,9 @@
   .pane.on { display: block; }
   .pane.on > * { animation: rise .24s var(--ease) both; }
   .pane.on > *:nth-child(2) { animation-delay: .04s; } .pane.on > *:nth-child(n+3) { animation-delay: .08s; }
+  .hint-line { color: var(--muted); font-size: 12.5px; margin: 2px 2px 0; }
+  .link { border: 0; background: none; padding: 0; color: var(--accent); font-weight: 600; cursor: pointer; }
+  .link:hover { text-decoration: underline; }
 
   /* Theme cards */
   .themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; padding: 8px 16px 16px; }
@@ -224,20 +233,71 @@
   .grad:hover { transform: translateY(-1px); }
   .grad.on { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
 
+  /* Background: drop zone, current file, slideshow, recent */
+  #bg-card { position: relative; }
+  .drop { margin: 4px 18px 18px; border: 1.5px dashed var(--border-2); border-radius: var(--radius); padding: 26px 20px; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; transition: border-color .16s var(--ease), background .16s var(--ease); }
+  .drop svg { width: 26px; height: 26px; color: var(--muted); margin-bottom: 4px; }
+  .drop b { font-size: 14px; }
+  .drop span { color: var(--muted); font-size: 12.5px; max-width: 460px; }
+  .drop .btn { margin-top: 10px; }
+  .drop-veil { position: absolute; inset: 0; border-radius: var(--radius); background: color-mix(in srgb, var(--bg) 82%, transparent); border: 1.5px dashed var(--accent); display: grid; place-items: center; opacity: 0; pointer-events: none; transition: opacity .16s var(--ease); z-index: 3; }
+  .drop-veil div { display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--accent); }
+  .drop-veil svg { width: 28px; height: 28px; }
+  .dragging .drop-veil { opacity: 1; }
   .media { display: flex; align-items: center; gap: 14px; padding: 12px 18px; border-top: 1px solid var(--border); }
-  .media .th { width: 104px; height: 62px; border-radius: 8px; background: var(--surface-2) center / cover; border: 1px solid var(--border); flex: none; display: grid; place-items: center; color: var(--faint); }
+  .media .th { width: 112px; height: 66px; border-radius: 8px; background: var(--surface-2) center / cover; border: 1px solid var(--border); flex: none; display: grid; place-items: center; color: var(--faint); overflow: hidden; }
+  .media .th video { width: 100%; height: 100%; object-fit: cover; }
   .media .th svg { width: 20px; height: 20px; }
   .media .txt { flex: 1; min-width: 0; }
   .media .txt b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .media .txt span { color: var(--muted); font-size: 12px; }
-  .slides { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; padding: 12px 18px; border-top: 1px solid var(--border); }
-  .slide { position: relative; height: 60px; border-radius: 8px; background: var(--surface-2) center / cover; border: 1px solid var(--border); }
-  .slide button { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border-radius: 6px; border: 0; background: rgba(11,14,17,.8); color: var(--text); display: grid; place-items: center; cursor: pointer; opacity: 0; transition: opacity .16s var(--ease); }
-  .slide:hover button, .slide button:focus-visible { opacity: 1; }
-  .slide button svg { width: 11px; height: 11px; }
-  .slide.add { display: grid; place-items: center; border-style: dashed; border-color: var(--border-2); background: transparent; color: var(--muted); cursor: pointer; font-size: 12px; font-weight: 600; }
+  .tag { display: inline-block; font: 600 10.5px var(--ui); letter-spacing: .04em; color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); border-radius: 4px; padding: 0 5px; margin-left: 6px; vertical-align: 1px; }
+  .slides { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; padding: 12px 18px 16px; border-top: 1px solid var(--border); }
+  .slide { position: relative; height: 62px; border-radius: 8px; background: var(--surface-2) center / cover; border: 1px solid var(--border); cursor: pointer; padding: 0; }
+  .slide.sel { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .slide .x { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border-radius: 6px; border: 0; background: rgba(11,14,17,.8); color: var(--text); display: grid; place-items: center; cursor: pointer; opacity: 0; transition: opacity .16s var(--ease); }
+  .slide:hover .x, .slide .x:focus-visible { opacity: 1; }
+  .slide .x svg { width: 11px; height: 11px; }
+  .slide.add { display: grid; place-items: center; border-style: dashed; border-color: var(--border-2); background: transparent; color: var(--muted); font-size: 12px; font-weight: 600; }
   .slide.add:hover { color: var(--text); border-color: rgba(255,255,255,.24); }
-  .empty { color: var(--muted); font-size: 12.5px; padding: 0 18px 14px; }
+  .recent { padding: 10px 18px 16px; border-top: 1px solid var(--border); }
+  .recent h3 { margin: 0 0 8px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+  .recent .row { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+  .recent .slide { width: 92px; height: 54px; flex: none; }
+  .recent .slide .film { position: absolute; left: 6px; bottom: 5px; width: 14px; height: 14px; color: #fff; filter: drop-shadow(0 1px 2px rgba(0,0,0,.6)); }
+
+  /* Framing */
+  .frame-for { color: var(--muted); font-size: 12px; font-weight: 500; text-transform: none; letter-spacing: 0; }
+  .framer { display: flex; gap: 22px; padding: 6px 18px 18px; align-items: flex-start; }
+  .fbox { position: relative; flex: none; width: 300px; border-radius: 8px; overflow: hidden; background: #181819; border: 1px solid var(--border-2); cursor: grab; touch-action: none; }
+  .fbox.grab { cursor: grabbing; }
+  .fstage { position: absolute; inset: 0; }
+  .fthirds { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .16s var(--ease);
+    background: linear-gradient(90deg, transparent calc(33.33% - .5px), rgba(255,255,255,.35) calc(33.33% - .5px), rgba(255,255,255,.35) calc(33.33% + .5px), transparent calc(33.33% + .5px), transparent calc(66.66% - .5px), rgba(255,255,255,.35) calc(66.66% - .5px), rgba(255,255,255,.35) calc(66.66% + .5px), transparent calc(66.66% + .5px)),
+      linear-gradient(transparent calc(33.33% - .5px), rgba(255,255,255,.35) calc(33.33% - .5px), rgba(255,255,255,.35) calc(33.33% + .5px), transparent calc(33.33% + .5px), transparent calc(66.66% - .5px), rgba(255,255,255,.35) calc(66.66% - .5px), rgba(255,255,255,.35) calc(66.66% + .5px), transparent calc(66.66% + .5px)); }
+  .fbox:hover .fthirds, .fbox.grab .fthirds { opacity: 1; }
+  .fctl { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+  .frow { display: flex; align-items: center; gap: 12px; min-height: 32px; }
+  .flab { width: 92px; flex: none; color: var(--muted); font-size: 12.5px; font-weight: 500; }
+  .frow .slider { width: auto; flex: 1; max-width: 300px; }
+  .btn.icon { width: 34px; padding: 0; justify-content: center; }
+  .btn.icon.on { border-color: var(--accent); color: var(--accent); }
+  .anchors { display: grid; grid-template-columns: repeat(3, 22px); gap: 4px; }
+  .anchors button { width: 22px; height: 22px; border-radius: 5px; border: 1px solid var(--border-2); background: var(--surface-2); cursor: pointer; padding: 0; display: grid; place-items: center; }
+  .anchors button::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--faint); }
+  .anchors button:hover::after { background: var(--text); }
+  .anchors button.on { border-color: var(--accent); }
+  .anchors button.on::after { background: var(--accent); }
+  .ftip { margin: 0; color: var(--faint); font-size: 12px; }
+
+  /* Fold-away extras */
+  details.more { border-top: 1px solid var(--border); }
+  details.more > summary { list-style: none; display: flex; align-items: center; gap: 8px; padding: 12px 18px; cursor: pointer; color: var(--muted); font-weight: 600; font-size: 12.5px; }
+  details.more > summary::-webkit-details-marker { display: none; }
+  details.more > summary:hover { color: var(--text); }
+  details.more > summary svg { width: 14px; height: 14px; transition: transform .2s var(--ease); }
+  details.more[open] > summary svg { transform: rotate(90deg); }
+  details.more > .item:first-of-type { border-top: 1px solid var(--border); }
 
   /* Typing style cards */
   .styles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; padding: 8px 16px 16px; }
@@ -335,13 +395,13 @@
       </section>
 
       <section data-sec="appearance">
+        <div class="look-head">
+          <div class="t"><h1>Appearance</h1><p class="sub">Restyle Muse inside Aria. Muse’s own settings stay separate.</p></div>
+          <button class="btn quiet" id="look-reset"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Reset all</button>
+        </div>
         <div class="look-top">
-          <div class="look-head">
-            <div class="t"><h1>Appearance</h1><p class="sub">Restyle Muse inside Aria. Muse’s own settings stay separate.</p></div>
-            <button class="btn" id="look-reset"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Reset all</button>
-          </div>
           <div class="pv" id="pv" aria-label="Preview">
-            <div class="pv-media" id="pv-media"></div><video id="pv-video" muted loop playsinline hidden></video><div class="pv-dim" id="pv-dim"></div>
+            <div class="pv-stage" id="pv-stage"><div class="pv-pic" id="pv-pic"><video id="pv-video" muted loop playsinline hidden></video></div></div><div class="pv-dim" id="pv-dim"></div>
             <div class="pv-rail" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
             <span class="pv-label">Preview</span>
             <div class="pv-chat"><div class="pv-col" id="pv-col">
@@ -351,57 +411,80 @@
             </div></div>
           </div>
           <div class="tabs" role="tablist" aria-label="Appearance">
-            <button class="tab on" role="tab" data-tab="theme">Theme</button>
+            <button class="tab on" role="tab" data-tab="theme">Themes</button>
             <button class="tab" role="tab" data-tab="bg">Background</button>
             <button class="tab" role="tab" data-tab="chat">Chat</button>
             <button class="tab" role="tab" data-tab="typing">Typing</button>
-            <button class="tab" role="tab" data-tab="schedule">Schedule</button>
-            <button class="tab" role="tab" data-tab="compat">Compatibility<span class="dot" id="compat-dot" hidden></span></button>
+            <button class="tab" role="tab" data-tab="more">More<span class="dot" id="compat-dot" hidden></span></button>
           </div>
         </div>
 
-        <!-- Theme -->
+        <!-- Themes -->
         <div class="pane on" data-pane="theme">
           <div class="group">
-            <div class="group-h"><h2>Themes</h2>
+            <div class="group-h"><h2>Pick a look</h2>
               <button class="btn quiet" id="t-import">Import…</button><button class="btn quiet" id="t-export">Export…</button>
               <button class="btn" id="t-save"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Save current</button></div>
             <div class="namebar" id="namebar" hidden><input class="pick" type="text" id="t-name" maxlength="40" placeholder="Theme name" aria-label="Theme name"><button class="btn primary" id="t-name-ok">Save</button><button class="btn quiet" id="t-name-cancel">Cancel</button></div>
             <div class="themes" id="themes"></div>
           </div>
-          <div class="group">
-            <div class="group-h"><h2>Aria’s own panels</h2></div>
-            <div class="item"><div class="txt"><b>Panel accent</b><span class="d">Used by this window, the Inspector, the palette and the floating button · <span id="accent-name">Mint</span></span></div><div class="swatches" id="swatches"></div></div>
-            <div class="item"><div class="txt"><b>Reduce motion</b><span class="d">Turn off animations in everything Aria adds, including typing animations</span></div><label class="sw"><input type="checkbox" data-key="reduceMotion" aria-label="Reduce motion"><span class="tr"></span><span class="kn"></span></label></div>
-            <div class="item"><div class="txt"><b>Welcome tour</b><span class="d">See what the desktop app adds</span></div><button class="btn" data-act="welcome">Replay</button></div>
-          </div>
+          <p class="hint-line">Want your own picture? Open <button class="link" data-goto="bg">Background</button>.</p>
         </div>
 
         <!-- Background -->
         <div class="pane" data-pane="bg">
-          <div class="group">
-            <div class="item"><div class="txt"><b>Background</b><span class="d">Pictures and videos stay on this PC</span></div>
-              <div class="seg" id="bg-type"><button data-v="none">None</button><button data-v="gradient">Gradient</button><button data-v="image">Picture</button><button data-v="slides">Slideshow</button><button data-v="video">Video</button></div></div>
-            <div id="bg-gradient" class="item"><div class="txt"><b>Gradient</b></div><div class="grads" id="grads"></div></div>
-            <div id="bg-image"></div>
-            <div id="bg-slides"></div>
-            <div id="bg-video"></div>
-            <div class="item" id="fit-row"><div class="txt"><b>Fit</b><span class="d">How it fills the window</span></div>
-              <div class="seg" id="bg-fit"><button data-v="fill">Fill</button><button data-v="fit">Fit</button><button data-v="center">Centre</button><button data-v="tile">Tile</button></div></div>
-            <div class="item" id="slide-row"><div class="txt"><b>Change picture every</b></div>
-              <select class="pick" id="bg-slidesecs" aria-label="Slide interval"><option value="10">10 seconds</option><option value="30">30 seconds</option><option value="60">1 minute</option><option value="300">5 minutes</option><option value="600">10 minutes</option></select></div>
+          <div class="group" id="bg-card">
+            <div class="item"><div class="txt"><b>Background</b><span class="d">Shown behind Muse. Files stay on this PC</span></div>
+              <div class="seg" id="bg-type"><button data-v="none">Off</button><button data-v="gradient">Gradient</button><button data-v="image">Picture</button><button data-v="slides">Slideshow</button><button data-v="video">Video</button></div></div>
+            <div id="bg-gradient" class="item"><div class="txt"><b>Colours</b></div><div class="grads" id="grads"></div></div>
+            <div id="bg-media"></div>
+            <div id="bg-recent"></div>
+            <div class="drop-veil" id="drop-veil"><div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg><b id="drop-veil-text">Drop to use as background</b></div></div>
           </div>
-          <div class="group" id="readability">
-            <div class="group-h"><h2>Readability</h2></div>
-            <div class="item"><div class="txt"><b>Background blur</b><span class="d">From sharp to fully soft. Type an exact value if you like</span></div>
-              <div class="slider"><input type="range" min="0" max="60" step="1" data-look="bg.blur" aria-label="Background blur"><input class="num" type="number" min="0" max="60" data-num="bg.blur" aria-label="Background blur in pixels"><span class="unit">px</span></div></div>
-            <div class="item"><div class="txt"><b>Dim</b><span class="d">Darken the background behind text</span></div>
+          <input type="file" id="file" accept="image/*,.svg,video/mp4,video/webm,video/quicktime,.mov,.m4v" multiple hidden>
+
+          <div class="group" id="frame-card">
+            <div class="group-h"><h2>Position and size</h2><span class="frame-for" id="frame-for"></span><button class="btn quiet" id="frame-reset">Reset</button></div>
+            <div class="framer">
+              <div class="fbox" id="fbox" title="Drag to move · scroll to zoom">
+                <div class="fstage" id="fstage"><div class="fpic" id="fpic"><video id="fvid" muted loop playsinline hidden></video></div></div>
+                <div class="fthirds" aria-hidden="true"></div>
+              </div>
+              <div class="fctl">
+                <div class="frow"><span class="flab">Fit</span><div class="seg" id="bg-fit"><button data-v="fill">Fill</button><button data-v="fit">Fit</button><button data-v="center">Actual size</button><button data-v="tile">Tile</button></div></div>
+                <div class="frow"><span class="flab">Zoom</span><div class="slider"><input type="range" min="50" max="300" step="1" id="f-zoom" aria-label="Zoom"><input class="num" type="number" min="50" max="300" id="f-zoom-n" aria-label="Zoom in percent"><span class="unit">%</span></div></div>
+                <div class="frow"><span class="flab">Rotate</span>
+                  <div class="row-btns" style="justify-content:flex-start">
+                    <button class="btn icon" id="f-left" aria-label="Turn left" title="Turn left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8a9 9 0 1 1-.6 7"/><path d="M3 3v5h5"/></svg></button>
+                    <button class="btn icon" id="f-right" aria-label="Turn right" title="Turn right"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a9 9 0 1 0 .6 7"/><path d="M21 3v5h-5"/></svg></button>
+                    <button class="btn icon" id="f-flip" aria-label="Mirror" title="Mirror"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M8 7 3 12l5 5V7zM16 7l5 5-5 5V7z"/></svg></button>
+                  </div></div>
+                <div class="frow"><span class="flab">Keep in view</span><div class="anchors" id="anchors"></div></div>
+                <p class="ftip">Drag the picture to move it. Scroll over it to zoom.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="group" id="look-card">
+            <div class="item"><div class="txt"><b>Blur</b><span class="d">From sharp to fully soft. Type an exact value if you like</span></div>
+              <div class="slider"><input type="range" min="0" max="60" step="1" data-look="bg.blur" aria-label="Blur"><input class="num" type="number" min="0" max="60" data-num="bg.blur" aria-label="Blur in pixels"><span class="unit">px</span></div></div>
+            <div class="item"><div class="txt"><b>Dim</b><span class="d" id="dim-note">Darken the background behind text</span></div>
               <div class="slider"><input type="range" min="0" max="90" data-look="bg.dim" aria-label="Dim"><span class="val" data-val="bg.dim"></span></div></div>
-            <div class="item"><div class="txt"><b>Panel opacity</b><span class="d">How solid Muse’s bubbles and message box are</span></div>
-              <div class="slider"><input type="range" min="20" max="100" data-look="bg.panel" aria-label="Panel opacity"><span class="val" data-val="bg.panel"></span></div></div>
-            <div class="item"><div class="txt"><b>Panel blur</b><span class="d">Frosted glass behind bubbles and the message box</span></div>
-              <div class="slider"><input type="range" min="0" max="40" data-look="bg.panelBlur" aria-label="Panel blur"><input class="num" type="number" min="0" max="40" data-num="bg.panelBlur" aria-label="Panel blur in pixels"><span class="unit">px</span></div></div>
-            <div class="item"><div class="txt"><b>Slow drift</b><span class="d">A gentle pan across the background. Off when Reduce motion is on</span></div><label class="sw"><input type="checkbox" data-lookbool="bg.drift" aria-label="Slow drift"><span class="tr"></span><span class="kn"></span></label></div>
+            <div class="item"><div class="txt"><b>Cover everything</b><span class="d">Show the background behind Muse’s sidebar and top bar too</span></div><label class="sw"><input type="checkbox" data-lookbool="bg.cover" aria-label="Cover everything"><span class="tr"></span><span class="kn"></span></label></div>
+            <div class="item"><div class="txt"><b>Extend into the title bar</b><span class="d" id="tb-note">The background fills Aria’s title bar as well</span></div>
+              <div class="ctl"><button class="btn primary" id="tb-restart" hidden>Restart Aria</button><label class="sw"><input type="checkbox" data-lookbool="bg.titlebar" aria-label="Extend into the title bar"><span class="tr"></span><span class="kn"></span></label></div></div>
+            <details class="more" id="bg-more">
+              <summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>More options</summary>
+              <div class="item" id="slide-row"><div class="txt"><b>Change picture every</b></div>
+                <select class="pick" id="bg-slidesecs" aria-label="Slide interval"><option value="10">10 seconds</option><option value="30">30 seconds</option><option value="60">1 minute</option><option value="300">5 minutes</option><option value="600">10 minutes</option></select></div>
+              <div class="item"><div class="txt"><b>Bubble opacity</b><span class="d">How solid Muse’s bubbles and message box are</span></div>
+                <div class="slider"><input type="range" min="20" max="100" data-look="bg.panel" aria-label="Bubble opacity"><span class="val" data-val="bg.panel"></span></div></div>
+              <div class="item"><div class="txt"><b>Bubble blur</b><span class="d">Frosted glass behind bubbles and the message box</span></div>
+                <div class="slider"><input type="range" min="0" max="40" data-look="bg.panelBlur" aria-label="Bubble blur"><input class="num" type="number" min="0" max="40" data-num="bg.panelBlur" aria-label="Bubble blur in pixels"><span class="unit">px</span></div></div>
+              <div class="item"><div class="txt"><b>Keep text readable</b><span class="d">Darken bright pictures a little more, only as much as needed</span></div><label class="sw"><input type="checkbox" data-lookbool="bg.autoDim" aria-label="Keep text readable"><span class="tr"></span><span class="kn"></span></label></div>
+              <div class="item"><div class="txt"><b>Battery saver</b><span class="d">On battery, GIFs and videos stand still and drift stops</span></div><label class="sw"><input type="checkbox" data-lookbool="bg.saver" aria-label="Battery saver"><span class="tr"></span><span class="kn"></span></label></div>
+              <div class="item"><div class="txt"><b>Slow drift</b><span class="d">A gentle pan across the background</span></div><label class="sw"><input type="checkbox" data-lookbool="bg.drift" aria-label="Slow drift"><span class="tr"></span><span class="kn"></span></label></div>
+            </details>
           </div>
         </div>
 
@@ -409,7 +492,8 @@
         <div class="pane" data-pane="chat">
           <div class="group">
             <div class="group-h"><h2>Colour</h2></div>
-            <div class="item"><div class="txt"><b>Chat accent</b><span class="d">Links, buttons and the cursor in Muse · <span id="chat-accent-name">Muse default</span></span></div><div class="swatches" id="chat-swatches"></div></div>
+            <div class="item"><div class="txt"><b>Chat accent</b><span class="d">Links, buttons and the cursor in Muse · <span id="chat-accent-name">Muse default</span></span></div>
+              <div class="ctl"><button class="btn quiet" id="accent-from-bg" hidden>Match background</button><div class="swatches" id="chat-swatches"></div></div></div>
             <div class="item"><div class="txt"><b>Tint my messages</b><span class="d">Your bubbles use the chat accent</span></div><label class="sw"><input type="checkbox" data-lookbool="chat.tint" aria-label="Tint my messages"><span class="tr"></span><span class="kn"></span></label></div>
           </div>
           <div class="group">
@@ -445,31 +529,33 @@
           </div>
         </div>
 
-        <!-- Schedule -->
-        <div class="pane" data-pane="schedule">
+        <!-- More -->
+        <div class="pane" data-pane="more">
           <div class="group">
-            <div class="item"><div class="txt"><b>Day and night themes</b><span class="d" id="sched-now">Switch looks automatically at set times</span></div><label class="sw"><input type="checkbox" data-lookbool="schedule.on" aria-label="Day and night themes"><span class="tr"></span><span class="kn"></span></label></div>
-            <div class="item"><div class="txt"><b>Day theme</b><span class="d">Starts at the time on the right</span></div>
+            <div class="group-h"><h2>Day and night</h2></div>
+            <div class="item"><div class="txt"><b>Switch themes by time</b><span class="d" id="sched-now">Switch looks automatically at set times</span></div><label class="sw"><input type="checkbox" data-lookbool="schedule.on" aria-label="Switch themes by time"><span class="tr"></span><span class="kn"></span></label></div>
+            <div class="item" data-sched><div class="txt"><b>Day theme</b><span class="d">Starts at</span></div>
               <div class="ctl"><select class="pick" data-lookpick="schedule.day" id="sched-day" aria-label="Day theme"></select><input class="pick" type="time" data-looktime="schedule.dayAt" aria-label="Day starts at"></div></div>
-            <div class="item"><div class="txt"><b>Night theme</b><span class="d">Starts at the time on the right</span></div>
+            <div class="item" data-sched><div class="txt"><b>Night theme</b><span class="d">Starts at</span></div>
               <div class="ctl"><select class="pick" data-lookpick="schedule.night" id="sched-night" aria-label="Night theme"></select><input class="pick" type="time" data-looktime="schedule.nightAt" aria-label="Night starts at"></div></div>
           </div>
-        </div>
-
-        <!-- Compatibility -->
-        <div class="pane" data-pane="compat">
           <div class="group">
+            <div class="group-h"><h2>Muse compatibility</h2></div>
             <div class="health"><span class="ic idle" id="h-ic"></span>
               <div class="txt"><b id="h-title">Waiting for Muse</b><span class="d" id="h-sub" style="color:var(--muted);font-size:12.5px">Open a chat in Aria and the check runs by itself.</span></div>
               <button class="btn" id="h-check">Check now</button></div>
-          </div>
-          <div class="group">
-            <div class="group-h"><h2>What Aria watches</h2></div>
-            <div id="h-rows"></div>
-            <div class="legend"><span><span class="chip ok">Matched</span>Found as expected</span><span><span class="chip adapted">Re-learned</span>Muse changed it; Aria found it again</span><span><span class="chip paused">Paused</span>Not found; that style is off until it is</span><span><span class="chip idle">Not on screen</span>Shows up once you open a chat</span></div>
-          </div>
-          <div class="group">
+            <details class="more">
+              <summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>What Aria watches</summary>
+              <div id="h-rows"></div>
+              <div class="legend"><span><span class="chip ok">Matched</span>Found as expected</span><span><span class="chip adapted">Re-learned</span>Muse changed it; Aria found it again</span><span><span class="chip paused">Paused</span>Not found; that style is off until it is</span><span><span class="chip idle">Not on screen</span>Shows up once you open a chat</span></div>
+            </details>
             <div class="item"><div class="txt"><b>Tell me when Muse changes</b><span class="d">A short note in Aria when something had to be re-learned or paused</span></div><label class="sw"><input type="checkbox" data-lookbool="watch.notify" aria-label="Tell me when Muse changes"><span class="tr"></span><span class="kn"></span></label></div>
+          </div>
+          <div class="group">
+            <div class="group-h"><h2>Aria’s own panels</h2></div>
+            <div class="item"><div class="txt"><b>Panel accent</b><span class="d">This window, the Inspector, the palette and the floating button · <span id="accent-name">Mint</span></span></div><div class="swatches" id="swatches"></div></div>
+            <div class="item"><div class="txt"><b>Reduce motion</b><span class="d">Turn off animations in everything Aria adds, including typing animations</span></div><label class="sw"><input type="checkbox" data-key="reduceMotion" aria-label="Reduce motion"><span class="tr"></span><span class="kn"></span></label></div>
+            <div class="item"><div class="txt"><b>Welcome tour</b><span class="d">See what the desktop app adds</span></div><button class="btn" data-act="welcome">Replay</button></div>
           </div>
         </div>
       </section>

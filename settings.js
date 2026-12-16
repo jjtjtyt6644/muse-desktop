@@ -48,21 +48,22 @@ const ICON = {
   warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>',
   wait: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
   x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
-  pic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="m3 16 5-5 4 4 3-3 6 6"/></svg>',
+  upload: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>',
   film: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg>',
 };
 const ZOOM_STEPS = [-3, -2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2, 3];
 const zoomPct = (lvl) => Math.round(Math.pow(1.2, lvl) * 100) + '%';
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const mb = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
+const FRAME0 = { x: 50, y: 50, zoom: 100, rot: 0, flip: false };
 
 let current = {};
 let L = null; // appearance state
-let thumbs = {};
 let toastTimer = null;
+let win = { w: 1280, h: 860 }; // Aria's main window, for preview shapes
 
 // ------------------------------------------------------------------ toast
-function toast(text, undo) {
+function toast(text, undo, ms) {
   const t = $('#toast');
   $('#toast-text').textContent = text;
   t.querySelector('button')?.remove();
@@ -74,7 +75,7 @@ function toast(text, undo) {
   }
   t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), undo ? 6000 : 1600);
+  toastTimer = setTimeout(() => t.classList.remove('show'), ms || (undo ? 6000 : 1800));
 }
 
 // ------------------------------------------------------------------ general settings
@@ -111,13 +112,15 @@ function show(target) {
   $$('section').forEach((s) => s.classList.toggle('on', s.dataset.sec === sec));
   $('#content').scrollTop = 0;
   movePill();
-  if (sec === 'appearance' && tab) showTab(tab);
+  if (sec === 'appearance') { showTab(tab === 'compat' || tab === 'schedule' ? 'more' : tab || $('.tab.on')?.dataset.tab || 'theme'); preview(); }
 }
 function showTab(id) {
+  if (!$(`.tab[data-tab="${id}"]`)) id = 'theme';
   $$('.tab').forEach((t) => t.classList.toggle('on', t.dataset.tab === id));
   $$('.pane').forEach((p) => p.classList.toggle('on', p.dataset.pane === id));
   const top = $('.look-top');
   if ($('#content').scrollTop > top.offsetTop) $('#content').scrollTop = top.offsetTop;
+  if (id === 'bg') renderFramer();
 }
 
 // ------------------------------------------------------------------ appearance: helpers
@@ -126,10 +129,10 @@ function patchFor(p, v) { const [a, b] = p.split('.'); return { [a]: { [b]: v } 
 let sendTimer = null, pendingPatch = null;
 function merge(a, b) { const o = { ...a }; for (const k of Object.keys(b)) o[k] = { ...(o[k] || {}), ...b[k] }; return o; }
 async function save(patch, label, now) {
-  // Local first so the preview reacts at once, then the main process.
+  // Local first so the previews react at once, then the main process.
   for (const [sec, vals] of Object.entries(patch)) L[sec] = { ...L[sec], ...vals };
   if (patch.bg || patch.chat || patch.typing) L.theme = '';
-  preview(); renderThemes();
+  preview(); renderThemes(); renderFramer();
   pendingPatch = pendingPatch ? merge(pendingPatch, patch) : patch;
   clearTimeout(sendTimer);
   const go = async () => { const p = pendingPatch; pendingPatch = null; if (!p) return; await look.set(p); if (label) toast(label); };
@@ -148,51 +151,157 @@ function gradientCss(name) {
 }
 const mediaById = (id) => (L.media || []).find((m) => m.id === id);
 const themeName = (id) => (L.presets.find((p) => p.id === id) || L.saved.find((t) => t.id === id) || {}).name || id;
+const bgOn = () => L.bg.type !== 'none' && !(L.bg.type === 'image' && !L.bg.image) && !(L.bg.type === 'slides' && !L.bg.slides.length) && !(L.bg.type === 'video' && !L.bg.video);
+function lum(h) { const [r, g, b] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; }
+
+// Pictures and videos as blob: URLs (thumbnails, previews). Videos load only when shown.
+const urls = new Map(); // id -> url
+const loading = new Map();
+function mediaUrl(id) {
+  if (urls.has(id)) return Promise.resolve(urls.get(id));
+  if (loading.has(id)) return loading.get(id);
+  const p = look.media(id).then((r) => {
+    loading.delete(id);
+    if (!r) return '';
+    const u = URL.createObjectURL(new Blob([r.bytes], { type: r.mime }));
+    urls.set(id, u);
+    return u;
+  });
+  loading.set(id, p);
+  return p;
+}
+function dropUrls() {
+  const keep = new Set((L.media || []).map((m) => m.id));
+  for (const [id, u] of urls) if (!keep.has(id)) { URL.revokeObjectURL(u); urls.delete(id); dims.delete(id); }
+}
+// Real (upright) size of each picture, measured once.
+const dims = new Map();
+async function dimsOf(m) {
+  if (!m) return { w: 0, h: 0 };
+  if (dims.has(m.id)) return dims.get(m.id);
+  let d = { w: m.w, h: m.h };
+  if (m.kind === 'image') {
+    try { const r = await fetch(await mediaUrl(m.id)); const bm = await createImageBitmap(await r.blob()); d = { w: bm.width, h: bm.height }; bm.close(); } catch {}
+  }
+  dims.set(m.id, d);
+  return d;
+}
+
+// ------------------------------------------------------------------ framing maths (same as the Muse page)
+function frameLayout(bw, bh, iw, ih, fit, fr) {
+  const turned = fr.rot % 180 !== 0;
+  const pw = turned ? bh : bw, ph = turned ? bw : bh;
+  iw = iw || pw; ih = ih || ph;
+  const z = fr.zoom / 100;
+  const s = fit === 'fit' ? Math.min(pw / iw, ph / ih) * z : fit === 'fill' ? Math.max(pw / iw, ph / ih) * z : z;
+  const w = iw * s, h = ih * s;
+  let u = fr.x, v = fr.y;
+  if (fr.rot === 90) [u, v] = [v, 100 - u];
+  else if (fr.rot === 180) [u, v] = [100 - u, 100 - v];
+  else if (fr.rot === 270) [u, v] = [100 - v, u];
+  if (fr.flip) u = 100 - u;
+  return { pw, ph, w, h, s, turned, left: (pw - w) * u / 100, top: (ph - h) * v / 100,
+    transform: `translate(-50%, -50%) rotate(${fr.rot}deg)${fr.flip ? ' scaleX(-1)' : ''}` };
+}
+// Draw one picture/video/gradient into a stage that stands for a window of `scale` × the real size.
+function paint(stage, pic, video, opts) {
+  const { bw, bh, m, url, d, gradient, scale } = opts;
+  const fr = (m && m.frame) || FRAME0;
+  const fit = gradient ? 'fill' : L.bg.fit;
+  // "Actual size" and "Tile" are in screen pixels, so they shrink with the preview.
+  const iw = (d.w || 0) * (fit === 'center' || fit === 'tile' ? scale : 1), ih = (d.h || 0) * (fit === 'center' || fit === 'tile' ? scale : 1);
+  const Lay = frameLayout(bw, bh, gradient ? 0 : iw, gradient ? 0 : ih, fit, gradient ? FRAME0 : fr);
+  pic.style.width = Lay.pw + 'px'; pic.style.height = Lay.ph + 'px'; pic.style.transform = Lay.transform;
+  if (video && m && m.kind === 'video') {
+    pic.style.background = '';
+    video.hidden = false;
+    Object.assign(video.style, { width: Lay.w + 'px', height: Lay.h + 'px', left: Lay.left + 'px', top: Lay.top + 'px' });
+    return Lay;
+  }
+  if (video) { video.hidden = true; if (video.getAttribute('src')) { video.removeAttribute('src'); video.load(); } }
+  if (gradient) { pic.style.background = gradient; return Lay; }
+  pic.style.background = '';
+  pic.style.backgroundImage = url ? `url("${url}")` : '';
+  pic.style.backgroundSize = `${Lay.w}px ${Lay.h}px`;
+  pic.style.backgroundRepeat = fit === 'tile' ? 'repeat' : 'no-repeat';
+  pic.style.backgroundPosition = `${Lay.left}px ${Lay.top}px`;
+  return Lay;
+}
+function setVideo(video, url) { if (video.dataset.src !== url) { video.dataset.src = url; video.src = url; video.play().catch(() => {}); } }
+
+// Average brightness, for "Keep text readable" (same rule as the Muse page).
+const lumCache = new Map();
+async function pictureBrightness(id) {
+  if (lumCache.has(id)) return lumCache.get(id);
+  let v = 0;
+  try {
+    const r = await fetch(await mediaUrl(id)); const bm = await createImageBitmap(await r.blob());
+    const c = new OffscreenCanvas(24, 24), g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(bm, 0, 0, 24, 24); bm.close();
+    const px = g.getImageData(0, 0, 24, 24).data;
+    let sum = 0;
+    for (let i = 0; i < px.length; i += 4) {
+      const [rr, gg, bb] = [px[i], px[i + 1], px[i + 2]].map((x) => { x /= 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; });
+      sum += 0.2126 * rr + 0.7152 * gg + 0.0722 * bb;
+    }
+    v = sum / (px.length / 4);
+  } catch {}
+  lumCache.set(id, v);
+  return v;
+}
+function effectiveDim(l) {
+  const d = L.bg.dim;
+  if (!L.bg.autoDim || !(l > 0.22)) return d;
+  return Math.max(d, Math.min(75, Math.round((1 - 0.22 / l) * 100)));
+}
+// The picture the framing tools act on.
+let frameSel = '';
+function framedId() {
+  const bg = L.bg;
+  if (bg.type === 'image') return bg.image;
+  if (bg.type === 'video') return bg.video;
+  if (bg.type === 'slides') { if (!bg.slides.includes(frameSel)) frameSel = bg.slides[0] || ''; return frameSel; }
+  return '';
+}
 
 // ------------------------------------------------------------------ appearance: preview
-let videoUrl = '', videoId = '', slideTimer = null, slideI = 0;
+let pvToken = 0;
 async function preview() {
   if (!L) return;
-  const { bg, chat, typing } = L;
-  const pv = $('#pv'), media = $('#pv-media'), video = $('#pv-video'), dim = $('#pv-dim');
-  const k = Math.max(0.3, pv.offsetWidth / (screen.width || 1600)); // preview is smaller than the real window
-  const on = bg.type !== 'none' && !(bg.type === 'image' && !bg.image) && !(bg.type === 'slides' && !bg.slides.length) && !(bg.type === 'video' && !bg.video);
-  clearInterval(slideTimer);
-  media.style.background = ''; media.style.backgroundImage = '';
-  const blur = on ? bg.blur * k : 0;
-  media.style.inset = `-${Math.ceil(blur * 2)}px`;
-  media.style.filter = blur ? `blur(${blur.toFixed(1)}px)` : '';
-  video.style.filter = media.style.filter;
-  media.style.backgroundSize = bg.fit === 'fill' ? 'cover' : bg.fit === 'fit' ? 'contain' : bg.fit === 'center' ? 'auto' : `${Math.round(256 * k)}px`;
-  media.style.backgroundRepeat = bg.fit === 'tile' ? 'repeat' : 'no-repeat';
-  media.classList.toggle('drift', on && bg.drift && !current.reduceMotion);
-  if (bg.type !== 'video' || !on) { video.hidden = true; video.pause(); }
-  if (on && bg.type === 'gradient') { media.style.background = gradientCss(bg.gradient); media.style.inset = `-${Math.ceil(blur * 2)}px`; media.style.backgroundSize = 'cover'; }
-  if (on && bg.type === 'image') media.style.backgroundImage = thumbs[bg.image] ? `url("${thumbs[bg.image]}")` : '';
-  if (on && bg.type === 'slides') {
-    const ids = bg.slides.filter((id) => thumbs[id]);
-    const showSlide = () => { if (ids.length) media.style.backgroundImage = `url("${thumbs[ids[slideI++ % ids.length]]}")`; };
-    showSlide();
-    if (ids.length > 1) slideTimer = setInterval(showSlide, 4000);
+  const token = ++pvToken;
+  const { bg, chat } = L;
+  const pv = $('#pv'), stage = $('#pv-stage'), pic = $('#pv-pic'), video = $('#pv-video'), dimEl = $('#pv-dim');
+  const on = bgOn() && !bg.hidden;
+  const W = pv.offsetWidth || 900, k = W / (win.w || 1280);
+  const bh = Math.round((win.h || 860) * k);
+  const blur = on ? bg.blur * k : 0, pad = Math.ceil(blur * 2);
+  stage.style.height = (bh + pad * 2) + 'px';
+  stage.style.left = stage.style.right = `-${pad}px`;
+  stage.style.filter = blur ? `blur(${blur.toFixed(1)}px)` : '';
+  stage.classList.toggle('drift', on && bg.drift && !current.reduceMotion);
+  let l = 0;
+  const box = { bw: W + pad * 2, bh: bh + pad * 2, scale: k };
+  if (!on) { paint(stage, pic, video, { ...box, gradient: 'transparent', d: {} }); }
+  else if (bg.type === 'gradient') paint(stage, pic, video, { ...box, gradient: gradientCss(bg.gradient), d: {} });
+  else {
+    const id = bg.type === 'image' ? bg.image : bg.type === 'video' ? bg.video : (framedId() || bg.slides[0]);
+    const m = mediaById(id);
+    const url = id ? await mediaUrl(id) : '';
+    const d = await dimsOf(m);
+    if (token !== pvToken) return;
+    if (m && m.kind === 'video') { setVideo(video, url); paint(stage, pic, video, { ...box, m, d: { w: video.videoWidth, h: video.videoHeight } }); video.onloadeddata = () => preview(); }
+    else { paint(stage, pic, video, { ...box, m, url, d }); if (m) l = await pictureBrightness(m.id); }
   }
-  if (on && bg.type === 'video') {
-    if (videoId !== bg.video) {
-      videoId = bg.video;
-      const r = await look.media(bg.video);
-      if (videoUrl) URL.revokeObjectURL(videoUrl);
-      videoUrl = r ? URL.createObjectURL(new Blob([r.bytes], { type: r.mime })) : '';
-      video.src = videoUrl;
-    }
-    video.hidden = !videoUrl;
-    video.style.objectFit = bg.fit === 'fill' ? 'cover' : bg.fit === 'fit' ? 'contain' : 'none';
-    video.play().catch(() => {});
-  }
-  dim.style.opacity = on ? String(bg.dim / 100) : '0';
+  if (token !== pvToken) return;
+  const dimNow = on ? effectiveDim(l) : 0;
+  dimEl.style.opacity = String(dimNow / 100);
+  $('#dim-note').textContent = on && dimNow > bg.dim ? `Raised to ${dimNow}% for this picture to keep text readable` : 'Darken the background behind text';
   pv.classList.toggle('pv-glass', on);
   const al = on ? bg.panel / 100 : 1;
   pv.style.setProperty('--pv-panel', on ? `rgba(31,31,32,${al})` : '#1f1f20');
   pv.style.setProperty('--pv-panel2', on ? `rgba(31,31,32,${al})` : 'rgba(56,56,56,.8)');
   pv.style.setProperty('--pv-pblur', (bg.panelBlur * k).toFixed(1) + 'px');
+  $('.pv-rail').style.background = on ? (bg.cover ? `rgba(31,31,32,${(al * 0.42).toFixed(2)})` : `rgba(31,31,32,${al})`) : '#181819';
   const accent = chat.accent || '#4b93ff';
   pv.style.setProperty('--pv-accent', accent);
   const user = $('#pv-user');
@@ -202,9 +311,8 @@ async function preview() {
   col.style.fontFamily = chat.font ? FONT_STACK[chat.font] : '';
   col.style.setProperty('--pv-scale', String(chat.scale / 100));
   col.style.setProperty('--pv-width', chat.width ? Math.max(34, Math.min(96, 62 * chat.width / 768)) + '%' : '62%');
-  playDemo();
+  if (!demoTimer) playDemo();
 }
-function lum(h) { const [r, g, b] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; }
 
 // Plays a reply into an element the way Aria animates it in Muse.
 const REPLY = 'Start slow: coffee by the window, |a short walk| before noon, then a long lunch with no screens. Leave the evening open.';
@@ -216,9 +324,8 @@ function animateInto(el, text, style, speed, caret, linkify) {
   const plain = parts.join('');
   const linkStart = linkify ? parts[0].length : -1, linkEnd = linkify ? linkStart + parts[1].length : -1;
   const units = style === 'type' ? [...plain] : plain.match(/\S+\s*/g) || [];
-  let t = 0, pos = 0, last = null, chunk = 0;
+  let t = 0, pos = 0, last = null, chunk = 0, link = null;
   const stagger = Math.min(45, DUR[speed - 1] / 6);
-  let link = null;
   for (const u of units) {
     const sp = document.createElement('span');
     sp.className = 'aw';
@@ -231,13 +338,14 @@ function animateInto(el, text, style, speed, caret, linkify) {
     pos += u.length;
     last = sp;
   }
-  if (caret && last && style !== 'muse') { last.classList.add('caret'); }
+  if (caret && last && style !== 'muse') last.classList.add('caret');
   return t + (style === 'glow' ? DUR[speed - 1] * 2.4 : DUR[speed - 1]);
 }
-let demoTimer = null;
+let demoTimer = null, demoKey = '';
 function playDemo() {
   clearTimeout(demoTimer);
   const style = current.reduceMotion ? 'muse' : L.typing.style;
+  demoKey = style + L.typing.speed + L.typing.caret;
   const total = animateInto($('#pv-agent'), REPLY, style, L.typing.speed, L.typing.caret, true);
   demoTimer = setTimeout(playDemo, total + 2600);
 }
@@ -248,48 +356,123 @@ function playCards() {
   cardTimer = setTimeout(playCards, 3400);
 }
 
+// ------------------------------------------------------------------ framing card
+let fToken = 0;
+async function renderFramer() {
+  if (!L) return;
+  const card = $('#frame-card');
+  const id = framedId(), m = mediaById(id);
+  card.hidden = !m;
+  if (!m) return;
+  const token = ++fToken;
+  // Same shape as Aria's window, 300 px wide (shorter windows get a wider box).
+  const ratio = (win.h || 860) / (win.w || 1280);
+  const bw = Math.round(Math.min(340, Math.max(240, 210 / ratio))), bh = Math.round(bw * ratio);
+  const box = $('#fbox');
+  box.style.width = bw + 'px'; box.style.height = bh + 'px';
+  const k = bw / (win.w || 1280);
+  const stage = $('#fstage'), blur = L.bg.blur * k, pad = Math.ceil(blur * 2);
+  stage.style.inset = `-${pad}px`;
+  stage.style.filter = blur ? `blur(${blur.toFixed(1)}px)` : '';
+  const url = await mediaUrl(id);
+  const d = await dimsOf(m);
+  if (token !== fToken) return;
+  const vid = $('#fvid');
+  let Lay;
+  if (m.kind === 'video') { setVideo(vid, url); Lay = paint(stage, $('#fpic'), vid, { bw: bw + pad * 2, bh: bh + pad * 2, m, d: { w: vid.videoWidth, h: vid.videoHeight }, scale: k }); vid.onloadeddata = () => renderFramer(); }
+  else Lay = paint(stage, $('#fpic'), vid, { bw: bw + pad * 2, bh: bh + pad * 2, m, url, d, scale: k });
+  framerLayout = { Lay, bw, bh };
+  const fr = m.frame || FRAME0;
+  $('#frame-for').textContent = L.bg.type === 'slides' ? `Slide ${L.bg.slides.indexOf(id) + 1} of ${L.bg.slides.length}` : '';
+  const z = $('#f-zoom'), zn = $('#f-zoom-n');
+  if (document.activeElement !== z) z.value = String(fr.zoom);
+  if (document.activeElement !== zn) zn.value = String(fr.zoom);
+  fill(z);
+  $('#f-flip').classList.toggle('on', !!fr.flip);
+  $$('#anchors button').forEach((b) => b.classList.toggle('on', +b.dataset.x === fr.x && +b.dataset.y === fr.y));
+  $$('#bg-fit button').forEach((b) => b.classList.toggle('on', b.dataset.v === L.bg.fit));
+}
+let framerLayout = null, frameSend = null, framePending = {};
+// Change the framing of the picture in view: local first, saved shortly after.
+function setFrame(patch, label) {
+  const id = framedId(), m = mediaById(id);
+  if (!m) return;
+  m.frame = { ...(m.frame || FRAME0), ...patch };
+  framePending = { ...framePending, ...patch };
+  preview(); renderFramer();
+  clearTimeout(frameSend);
+  frameSend = setTimeout(async () => { const p = framePending; framePending = {}; await look.frame(id, p); if (label) toast(label); }, 160);
+}
+
 // ------------------------------------------------------------------ appearance: render
 function renderThemes() {
   const card = (t, preset) => {
     const bg = t.bg || {};
     let sw = '#181819';
     if (bg.type === 'gradient') sw = gradientCss(bg.gradient);
-    else if (bg.type === 'image' && thumbs[bg.image]) sw = `url("${thumbs[bg.image]}") center / cover`;
-    else if (bg.type === 'slides' && thumbs[(bg.slides || [])[0]]) sw = `url("${thumbs[bg.slides[0]]}") center / cover`;
+    else if (bg.type === 'image' && urls.has(bg.image)) sw = `url("${urls.get(bg.image)}") center / cover`;
+    else if (bg.type === 'slides' && urls.has((bg.slides || [])[0])) sw = `url("${urls.get(bg.slides[0])}") center / cover`;
     const accent = (preset ? t.chat.accent : t.accent) || '';
     return `<button class="theme${L.theme === t.id ? ' on' : ''}" data-id="${esc(t.id)}" aria-pressed="${L.theme === t.id}">
-      <div class="sw2" style="background:${esc(sw)}">${accent ? `<i style="background:${esc(accent)}"></i>` : ''}</div>
+      <div class="sw2${t.id === 'muse' ? ' blank' : ''}" style="background:${esc(sw)}">${accent ? `<i style="background:${esc(accent)}"></i>` : ''}</div>
       <span class="n">${esc(t.name)}<small>${esc(preset ? t.note : 'Saved theme')}</small></span>
       ${preset ? '' : `<span class="del" role="button" tabindex="0" data-del="${esc(t.id)}" aria-label="Delete ${esc(t.name)}">${ICON.x}</span>`}</button>`;
   };
-  $('#themes').innerHTML = L.presets.map((p) => card(p, true)).join('') + L.saved.map((t) => card(t, false)).join('');
-  // Schedule pickers list every theme.
+  const html = L.presets.map((p) => card(p, true)).join('') + L.saved.map((t) => card(t, false)).join('');
+  if ($('#themes').innerHTML !== html) $('#themes').innerHTML = html;
   const opts = [...L.presets, ...L.saved].map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('');
   for (const id of ['#sched-day', '#sched-night']) { const s = $(id); if (s.innerHTML !== opts) s.innerHTML = opts; }
 }
-function renderMedia() {
+function metaLine(m) {
+  const d = dims.get(m.id) || { w: m.w, h: m.h };
+  return `${d.w ? `${d.w} × ${d.h} · ` : ''}${mb(m.size)}${m.kind === 'video' ? ' · plays muted, on a loop' : ''}`;
+}
+function dropZone(kind) {
+  const what = kind === 'video' ? 'a video' : kind === 'slides' ? 'pictures for a slideshow' : 'a picture or GIF';
+  return `<div class="drop">${ICON.upload}<b>Drop ${what} here</b>
+    <span>${kind === 'video' ? 'MP4, WebM or MOV, up to 300 MB. Plays muted on a loop' : 'Or paste one with Ctrl+V. PNG, JPG, GIF, WebP, AVIF, BMP or SVG, up to 40 MB'}</span>
+    <button class="btn primary" data-browse="${kind}">Choose ${kind === 'video' ? 'video' : kind === 'slides' ? 'pictures' : 'file'}…</button></div>`;
+}
+async function renderMedia() {
   const { bg } = L;
-  // Picture
-  const img = mediaById(bg.image);
-  $('#bg-image').innerHTML = bg.type !== 'image' ? '' : img
-    ? `<div class="media"><div class="th" style="background-image:url('${thumbs[img.id] || ''}')"></div><div class="txt"><b>${esc(img.name)}</b><span class="mono">${img.w ? `${img.w} × ${img.h} · ` : ''}${mb(img.size)}</span></div><button class="btn" data-pick="image">Choose…</button><button class="btn quiet" data-remove="${img.id}">Remove</button></div>`
-    : `<div class="media"><div class="th">${ICON.pic}</div><div class="txt"><b>No picture yet</b><span>Choose one from this PC. PNG, JPG, WebP, GIF or AVIF, up to 40 MB</span></div><button class="btn primary" data-pick="image">Choose picture…</button></div>`;
-  // Slideshow
-  $('#bg-slides').innerHTML = bg.type !== 'slides' ? '' : `<div class="slides">${bg.slides.map((id) => `<div class="slide" style="background-image:url('${thumbs[id] || ''}')"><button data-remove="${id}" aria-label="Remove picture">${ICON.x}</button></div>`).join('')}
-      ${bg.slides.length < 12 ? `<button class="slide add" data-pick="slides">Add pictures…</button>` : ''}</div>`;
-  // Video
-  const vid = mediaById(bg.video);
-  $('#bg-video').innerHTML = bg.type !== 'video' ? '' : vid
-    ? `<div class="media"><div class="th">${ICON.film}</div><div class="txt"><b>${esc(vid.name)}</b><span class="mono">${mb(vid.size)} · plays muted, on loop</span></div><button class="btn" data-pick="video">Choose…</button><button class="btn quiet" data-remove="${vid.id}">Remove</button></div>`
-    : `<div class="media"><div class="th">${ICON.film}</div><div class="txt"><b>No video yet</b><span>MP4 or WebM, up to 300 MB. Plays muted on a loop</span></div><button class="btn primary" data-pick="video">Choose video…</button></div>`;
+  const media = $('#bg-media');
+  const isMedia = ['image', 'slides', 'video'].includes(bg.type);
   $('#bg-gradient').hidden = bg.type !== 'gradient';
-  $('#fit-row').hidden = !['image', 'slides', 'video'].includes(bg.type);
-  $('#slide-row').hidden = bg.type !== 'slides';
-  $('#readability').hidden = bg.type === 'none';
   $$('#bg-type button').forEach((b) => b.classList.toggle('on', b.dataset.v === bg.type));
-  $$('#bg-fit button').forEach((b) => b.classList.toggle('on', b.dataset.v === bg.fit));
   $$('#grads .grad').forEach((b) => { b.style.background = gradientCss(b.dataset.g); b.classList.toggle('on', b.dataset.g === bg.gradient); });
   $('#bg-slidesecs').value = String(bg.slideSecs);
+  $('#slide-row').hidden = bg.type !== 'slides';
+  $('#look-card').hidden = bg.type === 'none';
+  let html = '';
+  if (bg.type === 'image' || bg.type === 'video') {
+    const m = mediaById(bg.type === 'image' ? bg.image : bg.video);
+    if (!m) html = dropZone(bg.type);
+    else {
+      if (m.kind === 'image') { await mediaUrl(m.id); await dimsOf(m); }
+      const th = m.kind === 'video' ? `<div class="th">${ICON.film}</div>` : `<div class="th" style="background-image:url('${urls.get(m.id) || ''}')"></div>`;
+      html = `<div class="media">${th}<div class="txt"><b>${esc(m.name)}${m.anim ? '<span class="tag">GIF</span>' : ''}</b><span class="mono">${metaLine(m)}</span></div>
+        <button class="btn" data-browse="${bg.type}">Change…</button><button class="btn quiet" data-remove="${m.id}">Remove</button></div>`;
+    }
+  } else if (bg.type === 'slides') {
+    if (!bg.slides.length) html = dropZone('slides');
+    else {
+      await Promise.all(bg.slides.map((id) => mediaUrl(id)));
+      const sel = framedId();
+      html = `<div class="slides">${bg.slides.map((id, i) => `<div class="slide${id === sel ? ' sel' : ''}" role="button" tabindex="0" data-slide="${id}" aria-label="Slide ${i + 1}, select to frame it" style="background-image:url('${urls.get(id) || ''}')"><button class="x" data-remove="${id}" aria-label="Remove slide ${i + 1}">${ICON.x}</button></div>`).join('')}
+        ${bg.slides.length < 12 ? '<button class="slide add" data-browse="slides">Add pictures…</button>' : ''}</div>`;
+    }
+  }
+  if (!isMedia) html = '';
+  if (media.dataset.html !== html) { media.innerHTML = html; media.dataset.html = html; }
+  // Recent: earlier pictures and videos, one click to bring back.
+  const used = new Set([bg.image, bg.video, ...bg.slides]);
+  const recent = isMedia ? (L.media || []).filter((m) => !used.has(m.id) && (bg.type === 'video' ? m.kind === 'video' : m.kind === 'image')).sort((a, b) => b.used - a.used) : [];
+  await Promise.all(recent.filter((m) => m.kind === 'image').map((m) => mediaUrl(m.id)));
+  const rhtml = recent.length ? `<div class="recent"><h3>Recent</h3><div class="row">${recent.map((m) => `<div class="slide" role="button" tabindex="0" data-use="${m.id}" title="${esc(m.name)}" aria-label="Use ${esc(m.name)}"
+      style="${m.kind === 'image' ? `background-image:url('${urls.get(m.id) || ''}')` : ''}">${m.kind === 'video' ? `<span class="film">${ICON.film}</span>` : ''}<button class="x" data-forget="${m.id}" aria-label="Delete ${esc(m.name)}">${ICON.x}</button></div>`).join('')}</div></div>` : '';
+  const rec = $('#bg-recent');
+  if (rec.dataset.html !== rhtml) { rec.innerHTML = rhtml; rec.dataset.html = rhtml; }
+  renderFramer();
 }
 function renderLook() {
   if (!L) return;
@@ -311,10 +494,17 @@ function renderLook() {
   const named = CHAT_ACCENTS.find(([c]) => c === L.chat.accent);
   $('#chat-swatches .custom').classList.toggle('on', !!L.chat.accent && !named);
   $('#chat-accent-name').textContent = !L.chat.accent ? 'Muse default' : named ? named[1] : L.chat.accent.toUpperCase();
+  $('#accent-from-bg').hidden = !(['image', 'slides'].includes(L.bg.type) && bgOn());
   $$('#width-mode button').forEach((b) => b.classList.toggle('on', b.dataset.v === (L.chat.width ? 'custom' : 'muse')));
   $('#width-slider').style.visibility = L.chat.width ? 'visible' : 'hidden';
   $$('.style').forEach((b) => b.classList.toggle('on', b.dataset.s === L.typing.style));
-  // Schedule status line
+  // Title bar: takes effect when Aria restarts.
+  const pending = !!L.bg.titlebar !== !!(L.chrome && L.chrome.titlebarActive);
+  $('#tb-restart').hidden = !pending;
+  $('#tb-note').textContent = pending ? (L.bg.titlebar ? 'Restart Aria to move the background under the title bar' : 'Restart Aria to bring the normal title bar back')
+    : 'The background fills Aria’s title bar as well';
+  // Schedule
+  $$('[data-sched]').forEach((r) => r.classList.toggle('off', !L.schedule.on));
   if (L.schedule.on) {
     const now = new Date(), mins = now.getHours() * 60 + now.getMinutes();
     const t = (s) => { const [h, m] = s.split(':').map(Number); return h * 60 + m; };
@@ -323,8 +513,7 @@ function renderLook() {
     $('#sched-now').textContent = day ? `Now: ${themeName(L.schedule.day)}. ${themeName(L.schedule.night)} from ${L.schedule.nightAt}`
       : `Now: ${themeName(L.schedule.night)}. ${themeName(L.schedule.day)} from ${L.schedule.dayAt}`;
   } else $('#sched-now').textContent = 'Switch looks automatically at set times';
-  renderThemes();
-  renderMedia();
+  renderMedia().then(() => renderThemes());
   renderHealth(L.health);
   preview();
 }
@@ -352,10 +541,134 @@ function renderHealth(h) {
   const kind = paused ? 'paused' : adapted ? 'adapted' : 'ok';
   ic.className = 'ic ' + kind;
   ic.innerHTML = paused ? ICON.warn : ICON.check;
-  $('#h-title').textContent = paused ? `Aria paused ${paused} style${paused > 1 ? 's' : ''} it couldn’t match` : adapted ? `Muse changed. Aria re-learned ${adapted} part${adapted > 1 ? 's' : ''}` : 'Everything matches Muse';
+  $('#h-title').textContent = paused ? `Aria paused ${paused} style${paused > 1 ? 's' : ''} it couldn’t match` : adapted ? `Working with the latest Muse (${adapted} part${adapted > 1 ? 's' : ''} re-learned)` : 'Working with the latest Muse';
   $('#h-sub').innerHTML = `Muse build <span class="mono">${esc(((h.build || '').match(/commit=([0-9a-z]+)/i) || [, h.build || 'unknown'])[1].slice(0, 7))}</span> · checked ${ago(h.checkedAt || Date.now())}`;
   rows.innerHTML = FEATURES.map(([k, n, d], i) => `<div class="item"><div class="txt"><b>${n}</b><span class="d">${d}</span></div><span class="chip ${vals[i]}">${CHIP[vals[i]]}</span></div>`).join('');
   $('#compat-dot').hidden = !paused;
+}
+
+// ------------------------------------------------------------------ adding pictures and videos
+const MIME_EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/avif': 'avif', 'image/bmp': 'bmp',
+  'image/svg+xml': 'svg', 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov', 'video/x-m4v': 'm4v' };
+const VIDEO = ['mp4', 'webm', 'mov', 'm4v'];
+const ascii = (b, i, n) => String.fromCharCode(...b.subarray(i, i + n));
+// Photo rotation stored by phones and cameras (EXIF), 1 = upright.
+function exifOrientation(b) {
+  if (b[0] !== 0xff || b[1] !== 0xd8) return 1;
+  let i = 2;
+  while (i + 4 < b.length) {
+    if (b[i] !== 0xff) return 1;
+    const marker = b[i + 1], len = (b[i + 2] << 8) | b[i + 3];
+    if (marker === 0xe1 && ascii(b, i + 4, 4) === 'Exif') {
+      const t = i + 10, le = ascii(b, t, 2) === 'II';
+      const u16 = (o) => (le ? b[o] | (b[o + 1] << 8) : (b[o] << 8) | b[o + 1]);
+      const u32 = (o) => (le ? (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0 : ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0);
+      const ifd = t + u32(t + 4), n = u16(ifd);
+      for (let k = 0; k < n; k++) { const e = ifd + 2 + k * 12; if (u16(e) === 0x0112) return u16(e + 8) || 1; }
+      return 1;
+    }
+    if (marker === 0xda) return 1;
+    i += 2 + len;
+  }
+  return 1;
+}
+function isAnimated(ext, b) {
+  if (ext === 'gif') { let n = 0; for (let i = 0; i + 2 < b.length && n < 2; i++) if (b[i] === 0x21 && b[i + 1] === 0xf9 && b[i + 2] === 0x04) n++; return n > 1; }
+  if (ext === 'png') { const s = ascii(b, 0, Math.min(b.length, 4096)); const a = s.indexOf('acTL'), d = s.indexOf('IDAT'); return a > 0 && (d < 0 || a < d); }
+  if (ext === 'webp') return ascii(b, 0, Math.min(b.length, 64)).includes('ANIM');
+  return false;
+}
+// Ready a file for Aria: photos turned upright, very large pictures shrunk to
+// screen size (the original file is never changed), SVGs drawn as pictures.
+async function prepareFile(file) {
+  let name = file.name || 'Pasted picture';
+  let ext = (/\.([a-z0-9]+)$/i.exec(name) || [])[1]?.toLowerCase() || MIME_EXT[file.type] || '';
+  if (ext === 'jpeg') ext = 'jpg';
+  if (ext === 'heic' || ext === 'heif') throw new Error('HEIC photos can’t be shown yet. Save it as JPG first');
+  if (VIDEO.includes(ext)) {
+    if (file.size > 300 * 1048576) throw new Error(`“${name}” is over 300 MB`);
+    return { name, ext, bytes: new Uint8Array(await file.arrayBuffer()), w: 0, h: 0 };
+  }
+  if (!['png', 'jpg', 'gif', 'webp', 'avif', 'bmp', 'svg'].includes(ext)) throw new Error(`“${name}” isn’t a picture or video Aria can show`);
+  if (file.size > 40 * 1048576) throw new Error(`“${name}” is over 40 MB`);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (isAnimated(ext, bytes)) {
+    const bm = await createImageBitmap(file); const r = { name, ext, bytes, w: bm.width, h: bm.height, anim: true }; bm.close(); return r;
+  }
+  const cap = Math.min(3840, Math.max(2560, Math.round(Math.max(screen.width, screen.height) * (devicePixelRatio || 1))));
+  let src, w, h;
+  if (ext === 'svg') {
+    const u = URL.createObjectURL(file), img = new Image();
+    img.src = u;
+    try { await img.decode(); } finally { URL.revokeObjectURL(u); }
+    const iw = img.naturalWidth || 1920, ih = img.naturalHeight || 1080, k = cap / Math.max(iw, ih);
+    src = img; w = Math.round(iw * k); h = Math.round(ih * k);
+  } else {
+    src = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    w = src.width; h = src.height;
+  }
+  const turned = ext === 'jpg' && exifOrientation(bytes) > 1;
+  const big = Math.max(w, h) > cap;
+  if (!big && !turned && ext !== 'bmp' && ext !== 'svg') { src.close?.(); return { name, ext, bytes, w, h }; }
+  const k = big && ext !== 'svg' ? cap / Math.max(w, h) : 1;
+  const cw = Math.round(w * k), ch = Math.round(h * k);
+  const c = new OffscreenCanvas(cw, ch), g = c.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(src, 0, 0, cw, ch);
+  src.close?.();
+  const outExt = ext === 'jpg' ? 'jpg' : 'webp';
+  const blob = await c.convertToBlob({ type: outExt === 'jpg' ? 'image/jpeg' : 'image/webp', quality: 0.92 });
+  name = name.replace(/\.[a-z0-9]+$/i, '') + '.' + outExt;
+  return { name, ext: outExt, bytes: new Uint8Array(await blob.arrayBuffer()), w: cw, h: ch };
+}
+let adding = false;
+async function addFiles(files, mode) {
+  files = [...files].filter(Boolean);
+  if (!files.length || adding) return;
+  adding = true;
+  showTab('bg');
+  toast(files.length > 1 ? `Adding ${files.length} files…` : 'Adding…', null, 20000);
+  const items = [], errors = [];
+  for (const f of files.slice(0, 12)) { try { items.push(await prepareFile(f)); } catch (e) { errors.push(e.message); } }
+  adding = false;
+  if (!items.length) { toast(errors[0] || 'Nothing to add', null, 4000); return; }
+  const snap = await look.snapshot();
+  const r = await look.add(items, mode);
+  await setLook(r);
+  if (r.error || errors.length) toast(errors[0] || r.error, null, 5000);
+  else toast(items.length > 1 ? `${items.length} pictures added` : 'Background updated', async () => setLook(await look.restore(snap), 'Restored'));
+}
+function browse(kind) {
+  const input = $('#file');
+  input.accept = kind === 'video' ? 'video/mp4,video/webm,video/quicktime,.mov,.m4v' : kind === 'slides' ? 'image/*,.svg' : 'image/*,.svg,video/mp4,video/webm,video/quicktime,.mov,.m4v';
+  input.multiple = kind === 'slides';
+  input.dataset.mode = kind === 'slides' ? 'slides' : 'replace';
+  input.value = '';
+  input.click();
+}
+
+// A soft accent taken from the picture: its most common vivid colour, lightened to read well.
+async function accentFromPicture() {
+  const id = L.bg.type === 'image' ? L.bg.image : framedId();
+  if (!id) return '';
+  const r = await fetch(await mediaUrl(id)); const bm = await createImageBitmap(await r.blob());
+  const c = new OffscreenCanvas(48, 48), g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(bm, 0, 0, 48, 48); bm.close();
+  const px = g.getImageData(0, 0, 48, 48).data, buckets = Array.from({ length: 24 }, () => ({ w: 0, s: 0 }));
+  for (let i = 0; i < px.length; i += 4) {
+    const rr = px[i] / 255, gg = px[i + 1] / 255, bb = px[i + 2] / 255, mx = Math.max(rr, gg, bb), mn = Math.min(rr, gg, bb), l = (mx + mn) / 2, d = mx - mn;
+    if (d < 0.08 || l < 0.12 || l > 0.92) continue;
+    const s = d / (1 - Math.abs(2 * l - 1));
+    let hh = mx === rr ? ((gg - bb) / d) % 6 : mx === gg ? (bb - rr) / d + 2 : (rr - gg) / d + 4;
+    hh = (hh * 60 + 360) % 360;
+    const bk = buckets[Math.floor(hh / 15)]; bk.w += s; bk.s += s * s; bk.h = (bk.h || 0) + hh * s;
+  }
+  const best = buckets.reduce((a, b) => (b.w > a.w ? b : a));
+  if (!best.w) return '#e6e6e6';
+  const hue = best.h / best.w, sat = Math.min(0.75, Math.max(0.45, best.s / best.w));
+  // hsl(hue, sat, 78%) as hex
+  const l = 0.78, a = sat * Math.min(l, 1 - l), f = (n) => { const k = (n + hue / 30) % 12; return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
+  return '#' + [f(0), f(8), f(4)].map((x) => Math.round(x * 255).toString(16).padStart(2, '0')).join('');
 }
 
 // ------------------------------------------------------------------ sound (same synth as in Muse)
@@ -381,29 +694,32 @@ function playSound(kind, volume) {
 }
 
 // ------------------------------------------------------------------ appearance: wiring
-async function refreshThumbs() { thumbs = await look.thumbs(); }
 async function setLook(s, label) {
   if (!s) return;
-  const mediaChanged = !L || JSON.stringify(L.media) !== JSON.stringify(s.media);
   L = s;
-  if (mediaChanged) await refreshThumbs();
+  dropUrls();
   renderLook();
-  if (s.error) toast(s.error);
+  if (s.error) toast(s.error, null, 5000);
   else if (label) toast(label);
 }
 function buildLook() {
-  // Gradients and swatches
-  $('#grads').innerHTML = ['mint', 'dusk', 'ocean', 'ember'].map((g) => `<button class="grad" data-g="${g}" aria-label="${g}"></button>`).join('');
+  $('#grads').innerHTML = ['mint', 'dusk', 'ocean', 'ember'].map((g) => `<button class="grad" data-g="${g}" aria-label="${g[0].toUpperCase() + g.slice(1)}"></button>`).join('');
   $('#chat-swatches').innerHTML = `<button class="swatch none" data-c="" aria-label="Muse default"></button>`
     + CHAT_ACCENTS.map(([c, n]) => `<button class="swatch" data-c="${c}" style="background:${c}" aria-label="${n}"></button>`).join('')
     + `<label class="swatch custom" aria-label="Pick your own colour"><input type="color" id="chat-custom" value="#b8f5d0"></label>`;
   $('#styles').innerHTML = STYLES.map(([id, n]) => `<button class="style" data-s="${id}"><b>${n}</b><div class="demo"></div></button>`).join('');
+  $('#anchors').innerHTML = [0, 50, 100].flatMap((y) => [0, 50, 100].map((x) => `<button data-x="${x}" data-y="${y}" aria-label="Keep the ${y === 0 ? 'top' : y === 50 ? 'middle' : 'bottom'} ${x === 0 ? 'left' : x === 50 ? 'centre' : 'right'} in view"></button>`)).join('');
 
   $$('#grads .grad').forEach((b) => b.addEventListener('click', () => save({ bg: { type: 'gradient', gradient: b.dataset.g } }, 'Background updated')));
   $$('#chat-swatches .swatch[data-c]').forEach((b) => b.addEventListener('click', () => save({ chat: { accent: b.dataset.c } }, 'Chat accent updated')));
   $('#chat-custom').addEventListener('input', (e) => save({ chat: { accent: e.target.value.toLowerCase() } }));
   $('#chat-custom').addEventListener('change', (e) => save({ chat: { accent: e.target.value.toLowerCase() } }, 'Chat accent updated', true));
-  $$('.style').forEach((b) => b.addEventListener('click', () => save({ typing: { style: b.dataset.s } }, `${b.querySelector('b').textContent} on`)));
+  $('#accent-from-bg').addEventListener('click', async () => {
+    const before = L.chat.accent;
+    const c = await accentFromPicture();
+    if (c) { await save({ chat: { accent: c } }, '', true); renderLook(); toast(`Accent set to ${c.toUpperCase()}`, () => save({ chat: { accent: before } }, 'Restored', true).then(renderLook)); }
+  });
+  $$('.style').forEach((b) => b.addEventListener('click', () => save({ typing: { style: b.dataset.s } }, `${b.querySelector('b').textContent} on`).then(playDemo)));
 
   // Sliders: live while dragging, saved when let go.
   $$('input[data-look]').forEach((r) => {
@@ -414,7 +730,7 @@ function buildLook() {
       const num = $(`[data-num="${r.dataset.look}"]`); if (num) num.value = String(v);
       save(patchFor(r.dataset.look, v));
     });
-    r.addEventListener('change', () => save(patchFor(r.dataset.look, Number(r.value)), 'Saved', true));
+    r.addEventListener('change', () => save(patchFor(r.dataset.look, Number(r.value)), 'Saved', true).then(() => { if (r.dataset.look.startsWith('typing')) playDemo(); }));
   });
   $$('input[data-num]').forEach((n) => n.addEventListener('change', () => {
     const v = Math.max(Number(n.min), Math.min(Number(n.max), Math.round(Number(n.value) || 0)));
@@ -422,7 +738,7 @@ function buildLook() {
     const r = $(`input[data-look="${n.dataset.num}"]`); if (r) { r.value = String(v); fill(r); }
     save(patchFor(n.dataset.num, v), 'Saved', true);
   }));
-  $$('input[data-lookbool]').forEach((c) => c.addEventListener('change', () => save(patchFor(c.dataset.lookbool, c.checked), 'Saved', true)));
+  $$('input[data-lookbool]').forEach((c) => c.addEventListener('change', () => save(patchFor(c.dataset.lookbool, c.checked), 'Saved', true).then(() => { renderLook(); if (c.dataset.lookbool === 'typing.caret') playDemo(); })));
   $$('select[data-lookpick]').forEach((s) => s.addEventListener('change', () => save(patchFor(s.dataset.lookpick, s.value), 'Saved', true)));
   $$('input[data-looktime]').forEach((t) => t.addEventListener('change', () => { if (/^\d\d:\d\d$/.test(t.value)) save(patchFor(t.dataset.looktime, t.value), 'Saved', true); }));
   $('#bg-slidesecs').addEventListener('change', (e) => save({ bg: { slideSecs: Number(e.target.value) } }, 'Saved', true));
@@ -431,29 +747,97 @@ function buildLook() {
     save({ chat: { width: v === 'muse' ? 0 : (L.chat.width || 768) } }, 'Saved', true);
     renderLook();
   });
+  $('#tb-restart').addEventListener('click', () => api.action('relaunch'));
 
+  // Background source. Picking a type with nothing in it shows its drop zone.
   $('#bg-type').addEventListener('click', async (e) => {
     const v = e.target.closest('button')?.dataset.v; if (!v) return;
-    const needs = (v === 'image' && !L.bg.image) || (v === 'slides' && !L.bg.slides.length) || (v === 'video' && !L.bg.video);
-    await save({ bg: { type: v } }, needs ? '' : 'Background updated', true);
+    const empty = (v === 'image' && !L.bg.image) || (v === 'slides' && !L.bg.slides.length) || (v === 'video' && !L.bg.video);
+    await save({ bg: { type: v, hidden: false } }, empty || v === L.bg.type ? '' : 'Background updated', true);
     renderLook();
-    if (needs) setLook(await look.pick(v), 'Background updated');
   });
-  $('#bg-fit').addEventListener('click', (e) => { const v = e.target.closest('button')?.dataset.v; if (v) { save({ bg: { fit: v } }, 'Saved', true); renderMedia(); } });
-  // Picking and removing pictures/videos (buttons are re-rendered, so delegate).
-  $('section[data-sec="appearance"]').addEventListener('click', async (e) => {
-    const pick = e.target.closest('[data-pick]');
-    if (pick) { pick.classList.add('busy'); setLook(await look.pick(pick.dataset.pick), 'Background updated'); return; }
+  $('#bg-fit').addEventListener('click', (e) => { const v = e.target.closest('button')?.dataset.v; if (v) save({ bg: { fit: v } }, 'Saved', true); });
+  const pane = $('.pane[data-pane="bg"]');
+  pane.addEventListener('click', async (e) => {
+    const br = e.target.closest('[data-browse]'); if (br) { browse(br.dataset.browse); return; }
+    const forget = e.target.closest('[data-forget]');
+    if (forget) { e.stopPropagation(); await setLook(await look.forget(forget.dataset.forget), 'Deleted from Recent'); return; }
     const rem = e.target.closest('[data-remove]');
-    if (rem) setLook(await look.removeMedia(rem.dataset.remove), 'Removed');
+    if (rem) { e.stopPropagation(); const snap = await look.snapshot(); await setLook(await look.removeMedia(rem.dataset.remove)); toast('Removed. It’s under Recent', async () => setLook(await look.restore(snap), 'Restored')); return; }
+    const use = e.target.closest('[data-use]');
+    if (use) { await setLook(await look.use(use.dataset.use), 'Background updated'); return; }
+    const sl = e.target.closest('[data-slide]');
+    if (sl) { frameSel = sl.dataset.slide; renderMedia(); preview(); }
   });
+  pane.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-use],[data-slide]')) { e.preventDefault(); e.target.click(); } });
+  $('#file').addEventListener('change', (e) => addFiles(e.target.files, e.target.dataset.mode));
+
+  // Drag and drop anywhere on the Appearance page; paste with Ctrl+V.
+  const sec = $('section[data-sec="appearance"]');
+  let depth = 0;
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+  addEventListener('dragover', (e) => e.preventDefault()); // never open a dropped file as a page
+  addEventListener('drop', (e) => e.preventDefault());
+  sec.addEventListener('dragenter', (e) => {
+    if (!hasFiles(e)) return;
+    if (depth++ === 0) { showTab('bg'); $('#drop-veil-text').textContent = L.bg.type === 'slides' ? 'Drop to add to the slideshow' : 'Drop to use as background'; $('#bg-card').classList.add('dragging'); }
+  });
+  sec.addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; $('#bg-card').classList.remove('dragging'); } });
+  sec.addEventListener('drop', (e) => {
+    depth = 0; $('#bg-card').classList.remove('dragging');
+    if (!hasFiles(e)) return;
+    addFiles(e.dataTransfer.files, L.bg.type === 'slides' ? 'slides' : 'replace');
+  });
+  addEventListener('paste', (e) => {
+    if (!sec.classList.contains('on') || e.target.matches?.('input[type=text], input[type=number], textarea')) return;
+    const files = [...(e.clipboardData?.files || [])];
+    if (!files.length) return;
+    e.preventDefault();
+    addFiles(files, L.bg.type === 'slides' ? 'slides' : 'replace');
+  });
+
+  // Framing: drag the picture, scroll to zoom, buttons for turn/mirror/anchors.
+  const box = $('#fbox');
+  let drag = null;
+  box.addEventListener('pointerdown', (e) => {
+    const m = mediaById(framedId()); if (!m || !framerLayout) return;
+    box.setPointerCapture(e.pointerId); box.classList.add('grab');
+    drag = { x: e.clientX, y: e.clientY, fr: { ...(m.frame || FRAME0) } };
+  });
+  box.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const { Lay, bw, bh } = framerLayout;
+    // How far the picture can travel on screen in each direction (it's turned when rot is 90/270).
+    const sw = Lay.turned ? Lay.h : Lay.w, sh = Lay.turned ? Lay.w : Lay.h;
+    const spanX = bw - sw, spanY = bh - sh;
+    const nx = Math.abs(spanX) < 1 ? drag.fr.x : drag.fr.x + (e.clientX - drag.x) * 100 / spanX;
+    const ny = Math.abs(spanY) < 1 ? drag.fr.y : drag.fr.y + (e.clientY - drag.y) * 100 / spanY;
+    setFrame({ x: Math.round(Math.max(0, Math.min(100, nx))), y: Math.round(Math.max(0, Math.min(100, ny))) });
+  });
+  const endDrag = () => { if (drag) { drag = null; box.classList.remove('grab'); toast('Position saved'); } };
+  box.addEventListener('pointerup', endDrag);
+  box.addEventListener('pointercancel', endDrag);
+  box.addEventListener('wheel', (e) => {
+    const m = mediaById(framedId()); if (!m) return;
+    e.preventDefault();
+    const z = Math.max(50, Math.min(300, (m.frame || FRAME0).zoom + (e.deltaY < 0 ? 5 : -5)));
+    setFrame({ zoom: z });
+  }, { passive: false });
+  $('#f-zoom').addEventListener('input', (e) => { fill(e.target); $('#f-zoom-n').value = e.target.value; setFrame({ zoom: Number(e.target.value) }); });
+  $('#f-zoom-n').addEventListener('change', (e) => { const v = Math.max(50, Math.min(300, Math.round(Number(e.target.value) || 100))); e.target.value = String(v); setFrame({ zoom: v }, 'Saved'); });
+  const turn = (d) => { const m = mediaById(framedId()); if (m) setFrame({ rot: (((m.frame || FRAME0).rot + d) % 360 + 360) % 360 }, 'Turned'); };
+  $('#f-left').addEventListener('click', () => turn(-90));
+  $('#f-right').addEventListener('click', () => turn(90));
+  $('#f-flip').addEventListener('click', () => { const m = mediaById(framedId()); if (m) setFrame({ flip: !(m.frame || FRAME0).flip }, 'Mirrored'); });
+  $('#anchors').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setFrame({ x: +b.dataset.x, y: +b.dataset.y }, 'Saved'); });
+  $('#frame-reset').addEventListener('click', () => setFrame({ ...FRAME0 }, 'Position and size reset'));
 
   // Themes
   $('#themes').addEventListener('click', async (e) => {
     const del = e.target.closest('[data-del]');
     if (del) {
       e.stopPropagation();
-      if (!del.classList.contains('armed')) { del.classList.add('armed'); del.textContent = 'Delete?'; setTimeout(() => renderThemes(), 3000); return; }
+      if (!del.classList.contains('armed')) { del.classList.add('armed'); del.textContent = 'Delete?'; setTimeout(() => { $('#themes').innerHTML = ''; renderThemes(); }, 3000); return; }
       setLook(await look.deleteTheme(del.dataset.del), 'Theme deleted');
       return;
     }
@@ -467,11 +851,12 @@ function buildLook() {
   const closeName = () => { $('#namebar').hidden = true; };
   $('#t-save').addEventListener('click', () => { $('#namebar').hidden = false; $('#t-name').value = `My theme ${L.saved.length + 1}`; $('#t-name').focus(); $('#t-name').select(); });
   $('#t-name-cancel').addEventListener('click', closeName);
-  const doSave = async () => { const r = await look.saveTheme($('#t-name').value); closeName(); setLook(r, `Saved “${$('#t-name').value.trim() || 'My theme'}”`); };
+  const doSave = async () => { const n = $('#t-name').value.trim() || 'My theme'; const r = await look.saveTheme(n); closeName(); setLook(r, `Saved “${n}”`); };
   $('#t-name-ok').addEventListener('click', doSave);
   $('#t-name').addEventListener('keydown', (e) => { if (e.key === 'Enter') doSave(); if (e.key === 'Escape') closeName(); });
   $('#t-export').addEventListener('click', async () => { const r = await look.exportTheme(); if (r.ok) toast(`Exported ${r.name}`); });
   $('#t-import').addEventListener('click', async () => { const r = await look.importTheme(); setLook(r, r.imported ? `Imported “${r.imported}”` : ''); });
+  $$('[data-goto]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.goto)));
   $('#look-reset').addEventListener('click', async () => {
     const snap = await look.snapshot();
     await setLook(await look.reset());
@@ -486,10 +871,16 @@ function buildLook() {
     const next = tabs[(i + tabs.length) % tabs.length]; showTab(next.dataset.tab); next.focus();
   });
 
-  look.onChange((s) => setLook(s));
+  look.onChange((s) => {
+    // Don't let an echo of our own change undo a drag in progress.
+    if (drag) return;
+    setLook(s);
+  });
   look.onHealth((h) => { if (L) { L.health = h; renderHealth(h); } });
   setInterval(() => L && renderHealth(L.health), 30000);
-  addEventListener('resize', () => L && preview());
+  let rt = null;
+  addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => L && preview(), 120); });
+  addEventListener('focus', async () => { const w = await look.windowSize(); if (w && (w.w !== win.w || w.h !== win.h)) { win = w; preview(); renderFramer(); } });
 }
 
 // ------------------------------------------------------------------ build
@@ -547,7 +938,8 @@ function build() {
 }
 
 build();
-Promise.all([api.getSettings(), look.get()]).then(async ([s, l]) => {
+Promise.all([api.getSettings(), look.get(), look.windowSize()]).then(async ([s, l, w]) => {
+  if (w) win = w;
   apply(s);
   await setLook(l);
   show(decodeURIComponent(location.hash.slice(1)) || 'general');

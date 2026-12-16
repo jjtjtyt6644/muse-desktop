@@ -26,7 +26,22 @@ built-in inspector that shows what your agent is doing in real time.
 
 ---
 
-## 🆕 What's new in 1.7.0
+## 🆕 What's new in 1.8.0
+
+- **Drop, paste or browse** — drag a picture, GIF or video onto Settings → Appearance, paste one with Ctrl+V, or pick it with Choose file. PNG, JPG, GIF, WebP, AVIF, BMP, SVG, MP4, WebM and MOV
+- **Pictures the right way round** — phone photos that came out sideways are turned upright automatically, and you can rotate or mirror any picture yourself
+- **Position and size** — drag the picture to place it, scroll or use the slider to zoom from 50 to 300%, pick which part stays in view, and choose Fill, Fit, Actual size or Tile. Every picture (and every slide) remembers its own framing
+- **Cover everything** — the background now shows behind Muse's sidebar and top bar too, and optionally behind Aria's title bar (the window buttons sit on top of the picture)
+- **Recent backgrounds** — your last 12 pictures and videos stay one click away
+- **Show or hide the background** from the tray menu or the command palette
+- **Match background** — set the chat accent from your picture's colours
+- **Faster and lighter** — huge photos are shrunk to screen size, heavy blur is done once instead of every frame, slideshows load one picture at a time, and with Battery saver GIFs and videos stand still on battery and pause while Aria is hidden
+- **Keep text readable** — bright pictures get a little extra dimming, only as much as needed
+- **Simpler Settings** — Appearance is now five clear tabs (Themes, Background, Chat, Typing, More), with rarely used options folded away under More options
+- **The welcome tour shows once**, the first time Aria opens. Replay it any time from Settings
+- **No more menu bar on Alt** — pressing Alt no longer pops up a File / Edit / View bar
+
+## What's new in 1.7.0
 
 - **Appearance** — a new section in Aria Settings to restyle Muse inside Aria, with a full-width live preview pinned at the top:
   - **Background**: a gradient, your own picture, a slideshow or a muted looping video. Blur it anywhere from 0 to 60 px (slider or exact number), dim it, and set how see-through Muse's bubbles and message box are, with their own frosted-glass blur. Pictures and videos stay on your PC

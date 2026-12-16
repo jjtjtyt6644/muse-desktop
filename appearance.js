@@ -2,17 +2,33 @@
 // colours, fonts, typing animations, reply sound, day/night themes) and the
 // compatibility watcher's state. Main-process side: storage, validation,
 // media files and IPC. The page side lives in appearance-page.js.
-const { app, ipcMain, dialog, nativeImage, BrowserWindow } = require('electron');
+const { app, ipcMain, dialog } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
 const IMAGE_EXT = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'bmp'];
-const VIDEO_EXT = ['mp4', 'webm'];
-const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif', bmp: 'image/bmp', mp4: 'video/mp4', webm: 'video/webm' };
+const VIDEO_EXT = ['mp4', 'webm', 'mov', 'm4v'];
+const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif', bmp: 'image/bmp', mp4: 'video/mp4', webm: 'video/webm', mov: 'video/mp4', m4v: 'video/mp4' };
 const MAX_IMAGE = 40 * 1024 * 1024;
 const MAX_VIDEO = 300 * 1024 * 1024;
 const MAX_SLIDES = 12;
+const MAX_RECENT = 12; // unused pictures/videos kept for the "Recent" strip
+const ROTS = [0, 90, 180, 270];
+
+// What a file really is, from its first bytes (the name can lie).
+function sniff(buf) {
+  const b = buf.subarray(0, 16), s = (a, z) => b.subarray(a, z).toString('latin1');
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpg';
+  if (b[0] === 0x89 && s(1, 4) === 'PNG') return 'png';
+  if (s(0, 4) === 'GIF8') return 'gif';
+  if (s(0, 4) === 'RIFF' && s(8, 12) === 'WEBP') return 'webp';
+  if (s(0, 2) === 'BM') return 'bmp';
+  if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return 'webm';
+  if (s(4, 8) === 'ftyp') return /^(avif|avis)$/.test(s(8, 12)) ? 'avif' : 'mp4';
+  return null;
+}
+const sameKind = (ext, real) => real === ext || (real === 'jpg' && ext === 'jpeg') || (real === 'mp4' && ['mp4', 'mov', 'm4v'].includes(ext));
 
 // Bundled fonts, offered by name. Files sit in assets/fonts.
 const FONTS = {
@@ -44,7 +60,8 @@ const PRESETS = [
 const DEFAULT = () => ({
   v: 1,
   theme: 'muse',
-  bg: { type: 'none', gradient: 'mint', image: '', slides: [], video: '', fit: 'fill', dim: 40, blur: 0, panel: 78, panelBlur: 14, drift: false, slideSecs: 30 },
+  bg: { type: 'none', gradient: 'mint', image: '', slides: [], video: '', fit: 'fill', dim: 40, blur: 0, panel: 78, panelBlur: 14, drift: false, slideSecs: 30,
+    cover: true, titlebar: false, autoDim: true, saver: true, hidden: false },
   chat: { accent: '', tint: true, font: '', codeFont: '', scale: 100, width: 0 },
   typing: { style: 'muse', speed: 3, caret: true, sound: 'off', volume: 40 },
   schedule: { on: false, day: 'mint', night: 'dusk', dayAt: '07:00', nightAt: '19:30' },
@@ -87,7 +104,24 @@ function cleanBg(b = {}, base = DEFAULT().bg) {
     panelBlur: num(b.panelBlur, 0, 40, base.panelBlur),
     drift: typeof b.drift === 'boolean' ? b.drift : base.drift,
     slideSecs: num(b.slideSecs, 5, 600, base.slideSecs),
+    cover: typeof b.cover === 'boolean' ? b.cover : (base.cover ?? true),
+    titlebar: typeof b.titlebar === 'boolean' ? b.titlebar : !!base.titlebar,
+    autoDim: typeof b.autoDim === 'boolean' ? b.autoDim : (base.autoDim ?? true),
+    saver: typeof b.saver === 'boolean' ? b.saver : (base.saver ?? true),
+    hidden: typeof b.hidden === 'boolean' ? b.hidden : !!base.hidden,
   };
+}
+// Per-picture framing. x/y: the point of the picture kept in view (percent of the window).
+const DEFAULT_FRAME = () => ({ x: 50, y: 50, zoom: 100, rot: 0, flip: false });
+function cleanFrame(f = {}) {
+  const d = DEFAULT_FRAME();
+  return { x: num(f.x, 0, 100, d.x), y: num(f.y, 0, 100, d.y), zoom: num(f.zoom, 50, 300, d.zoom),
+    rot: ROTS.includes(f.rot) ? f.rot : 0, flip: typeof f.flip === 'boolean' ? f.flip : false };
+}
+function cleanMedia(m) {
+  return { id: m.id, ext: m.ext, kind: VIDEO_EXT.includes(m.ext) ? 'video' : 'image', name: str(m.name, 120, 'picture'),
+    size: num(m.size, 0, MAX_VIDEO, 0), w: num(m.w, 0, 20000, 0), h: num(m.h, 0, 20000, 0), anim: !!m.anim,
+    frame: cleanFrame(m.frame), used: num(m.used, 0, 1e13, 0) };
 }
 function cleanChat(c = {}, base = DEFAULT().chat) {
   return {
@@ -126,8 +160,7 @@ function load() {
     const d = DEFAULT();
     state = d;
     state.media = Array.isArray(saved.media) ? saved.media.filter((m) => m && isId(m.id) && [...IMAGE_EXT, ...VIDEO_EXT].includes(m.ext)
-      && fs.existsSync(path.join(mediaDir(), `${m.id}.${m.ext}`))).map((m) => ({ id: m.id, ext: m.ext, kind: VIDEO_EXT.includes(m.ext) ? 'video' : 'image',
-      name: str(m.name, 120, 'picture'), size: num(m.size, 0, MAX_VIDEO, 0), w: num(m.w, 0, 20000, 0), h: num(m.h, 0, 20000, 0) })) : [];
+      && fs.existsSync(path.join(mediaDir(), `${m.id}.${m.ext}`))).map(cleanMedia) : [];
     state.saved = Array.isArray(saved.saved) ? saved.saved.filter((t) => t && isId(t.id)).slice(0, 40).map((t) => ({
       id: t.id, name: str(t.name, 40, 'My theme'), bg: cleanBg(t.bg), chat: cleanChat(t.chat), typing: cleanTyping(t.typing) })) : [];
     state.bg = cleanBg(saved.bg, d.bg);
@@ -156,19 +189,24 @@ function save() {
   }, 150);
 }
 
-// What the page and the settings window are told.
-function publicState() {
+// The main window is created with or without its own title bar; switching needs a restart.
+let titlebarActive = false;
+
+// What the page and the settings window are told. `chrome` describes the window the page is in.
+function publicState(isMain = false) {
   return {
     theme: state.theme, bg: state.bg, chat: state.chat, typing: state.typing, schedule: state.schedule, watch: state.watch,
     saved: state.saved.map((t) => ({ id: t.id, name: t.name, accent: t.chat.accent, bg: t.bg })),
     media: state.media, presets: PRESETS, gradients: GRADIENTS, learned: state.learned, health: state.health,
     fonts: { chat: CHAT_FONTS, code: CODE_FONTS },
+    chrome: { titlebar: titlebarActive && isMain, titlebarActive },
   };
 }
 function targets() { return [ctx.getWin(), ctx.getQuickWin(), ctx.getSettingsWin()].filter((w) => w && !w.isDestroyed()); }
 function broadcast() {
-  const s = publicState();
-  for (const w of targets()) w.webContents.send('aria:appearance-changed', s);
+  const main = ctx.getWin();
+  for (const w of targets()) w.webContents.send('aria:appearance-changed', publicState(w === main));
+  if (ctx.onChange) try { ctx.onChange(); } catch {}
 }
 function commit() { save(); broadcast(); return publicState(); }
 
@@ -190,46 +228,41 @@ function applyTheme(id) {
 }
 
 // ---------- media ----------
-function imageSize(p) {
-  try { const im = nativeImage.createFromPath(p); if (!im.isEmpty()) return im.getSize(); } catch {}
-  return { width: 0, height: 0 };
-}
-function thumb(m) {
-  if (m.kind !== 'image') return '';
-  try {
-    const im = nativeImage.createFromPath(path.join(mediaDir(), `${m.id}.${m.ext}`));
-    if (im.isEmpty()) return '';
-    return im.resize({ width: 640, quality: 'good' }).toDataURL();
-  } catch { return ''; }
-}
-async function addMedia(paths) {
+// Files arrive from the Settings window already prepared there (turned upright,
+// shrunk to screen size); here they're checked by content and written to disk.
+async function addBytes(items) {
   fs.mkdirSync(mediaDir(), { recursive: true });
-  const added = [];
-  for (const p of paths) {
-    const ext = path.extname(p).slice(1).toLowerCase();
+  const added = [], skipped = [];
+  for (const it of items) {
+    let ext = String(it && it.ext || '').toLowerCase();
+    if (ext === 'jpeg') ext = 'jpg';
+    const bytes = it && it.bytes ? Buffer.from(it.bytes) : null;
     const kind = VIDEO_EXT.includes(ext) ? 'video' : IMAGE_EXT.includes(ext) ? 'image' : null;
-    if (!kind) continue;
-    let st; try { st = fs.statSync(p); } catch { continue; }
-    if (!st.isFile() || st.size === 0 || st.size > (kind === 'video' ? MAX_VIDEO : MAX_IMAGE)) continue;
+    const real = bytes && bytes.length > 16 ? sniff(bytes) : null;
+    if (!kind || !real || !sameKind(ext, real)) { skipped.push(str(it && it.name, 120, 'file')); continue; }
+    if (bytes.length > (kind === 'video' ? MAX_VIDEO : MAX_IMAGE)) { skipped.push(str(it.name, 120, 'file')); continue; }
     const id = crypto.randomBytes(8).toString('hex');
-    const dest = path.join(mediaDir(), `${id}.${ext}`);
-    await fs.promises.copyFile(p, dest);
-    const sz = kind === 'image' ? imageSize(dest) : { width: 0, height: 0 };
-    const m = { id, ext, kind, name: path.basename(p).slice(0, 120), size: st.size, w: sz.width, h: sz.height };
+    await fs.promises.writeFile(path.join(mediaDir(), `${id}.${ext}`), bytes);
+    const m = cleanMedia({ id, ext, name: it.name, size: bytes.length, w: it.w, h: it.h, anim: kind === 'image' && !!it.anim, used: Date.now() });
     state.media.push(m);
     added.push(m);
   }
-  return added;
+  return { added, skipped };
 }
-// Forget files nothing uses any more.
-function pruneMedia() {
+const inUse = () => {
   const used = new Set([state.bg.image, state.bg.video, ...state.bg.slides]);
   for (const t of state.saved) [t.bg.image, t.bg.video, ...t.bg.slides].forEach((id) => used.add(id));
-  state.media = state.media.filter((m) => {
-    if (used.has(m.id)) return true;
-    try { fs.unlinkSync(path.join(mediaDir(), `${m.id}.${m.ext}`)); } catch {}
-    return false;
-  });
+  used.delete('');
+  return used;
+};
+function touch(ids) { const now = Date.now(); for (const m of state.media) if (ids.includes(m.id)) m.used = now; }
+function deleteFile(m) { try { fs.unlinkSync(path.join(mediaDir(), `${m.id}.${m.ext}`)); } catch {} }
+// Keep what's in use plus the most recent others (the "Recent" strip); delete the rest.
+function pruneMedia() {
+  const used = inUse();
+  const spare = state.media.filter((m) => !used.has(m.id)).sort((a, b) => b.used - a.used);
+  const keep = new Set([...used, ...spare.slice(0, MAX_RECENT).map((m) => m.id)]);
+  state.media = state.media.filter((m) => { if (keep.has(m.id)) return true; deleteFile(m); return false; });
 }
 
 // ---------- schedule ----------
@@ -269,7 +302,8 @@ function init(context) {
   const fromSettings = (e) => { const w = ctx.getSettingsWin(); return !!(w && !w.isDestroyed() && e.sender === w.webContents); };
   const any = (e) => fromPage(e) || fromSettings(e);
 
-  ipcMain.handle('aria:appearance-get', (e) => (any(e) ? publicState() : null));
+  const isMain = (e) => { const w = ctx.getWin(); return !!(w && !w.isDestroyed() && e.sender === w.webContents); };
+  ipcMain.handle('aria:appearance-get', (e) => (any(e) ? publicState(isMain(e)) : null));
   ipcMain.handle('aria:appearance-set', (e, patch) => {
     if (!fromSettings(e) || !patch || typeof patch !== 'object') return publicState();
     if (patch.bg) state.bg = cleanBg({ ...state.bg, ...patch.bg }, state.bg);
@@ -306,38 +340,76 @@ function init(context) {
   ipcMain.handle('aria:appearance-reset', (e) => {
     if (!fromSettings(e)) return publicState();
     const d = DEFAULT();
-    state.bg = { ...d.bg, image: state.bg.image, slides: state.bg.slides, video: state.bg.video };
+    state.bg = { ...d.bg, image: state.bg.image, slides: state.bg.slides, video: state.bg.video, titlebar: state.bg.titlebar };
     state.chat = d.chat; state.typing = d.typing; state.theme = 'muse';
     return commit();
   });
-  // Pick pictures or a video. kind: 'image' | 'slides' | 'video'
-  ipcMain.handle('aria:appearance-pick', async (e, kind) => {
-    if (!fromSettings(e)) return publicState();
-    const video = kind === 'video';
-    const r = await dialog.showOpenDialog(ctx.getSettingsWin(), {
-      title: video ? 'Choose a background video' : kind === 'slides' ? 'Choose pictures for the slideshow' : 'Choose a background picture',
-      properties: kind === 'slides' ? ['openFile', 'multiSelections'] : ['openFile'],
-      filters: [video ? { name: 'Videos', extensions: VIDEO_EXT } : { name: 'Pictures', extensions: IMAGE_EXT }],
-    });
-    if (r.canceled || !r.filePaths.length) return publicState();
-    const added = await addMedia(r.filePaths.slice(0, MAX_SLIDES));
-    if (!added.length) return { ...publicState(), error: video ? 'That video is too large (300 MB max) or not MP4/WebM.' : 'Those files are too large (40 MB max) or not pictures.' };
-    if (video) state.bg.video = added[0].id, state.bg.type = 'video';
-    else if (kind === 'slides') state.bg.slides = [...state.bg.slides, ...added.map((m) => m.id)].slice(-MAX_SLIDES), state.bg.type = 'slides';
-    else state.bg.image = added[0].id, state.bg.type = 'image';
+  // New pictures/videos from Settings (file picker, drag and drop or paste).
+  // mode: 'replace' sets them as the background, 'slides' adds them to the slideshow.
+  ipcMain.handle('aria:appearance-add', async (e, items, mode) => {
+    if (!fromSettings(e) || !Array.isArray(items)) return publicState();
+    const { added, skipped } = await addBytes(items.slice(0, MAX_SLIDES));
+    const err = skipped.length ? `${skipped.length === 1 ? `“${skipped[0]}” was` : `${skipped.length} files were`} skipped: not a picture or video Aria can show, or too large (40 MB pictures, 300 MB videos).` : '';
+    if (!added.length) return { ...publicState(), error: err || 'Nothing to add.' };
+    const vids = added.filter((m) => m.kind === 'video'), pics = added.filter((m) => m.kind === 'image');
+    if (mode === 'slides' && pics.length) {
+      state.bg.slides = [...state.bg.slides, ...pics.map((m) => m.id)].slice(-MAX_SLIDES); state.bg.type = 'slides';
+    } else if (vids.length && !pics.length) {
+      state.bg.video = vids[0].id; state.bg.type = 'video';
+    } else if (pics.length > 1) {
+      state.bg.slides = pics.map((m) => m.id); state.bg.type = 'slides';
+    } else {
+      state.bg.image = pics[0].id; state.bg.type = 'image';
+    }
+    state.bg.hidden = false;
     state.theme = '';
+    pruneMedia();
+    return { ...commit(), error: err || undefined, added: added.map((m) => m.id) };
+  });
+  // Show a recent picture/video again.
+  ipcMain.handle('aria:appearance-use', (e, id) => {
+    if (!fromSettings(e)) return publicState();
+    const m = state.media.find((x) => x.id === id);
+    if (!m) return publicState();
+    if (m.kind === 'video') { state.bg.video = id; state.bg.type = 'video'; }
+    else if (state.bg.type === 'slides') { if (!state.bg.slides.includes(id)) state.bg.slides = [...state.bg.slides, id].slice(-MAX_SLIDES); }
+    else { state.bg.image = id; state.bg.type = 'image'; }
+    state.bg.hidden = false; state.theme = '';
+    touch([id]);
     pruneMedia();
     return commit();
   });
+  // Take a picture/video off the background (it stays under Recent).
   ipcMain.handle('aria:appearance-remove-media', (e, id) => {
     if (!fromSettings(e)) return publicState();
     if (state.bg.image === id) state.bg.image = '';
     if (state.bg.video === id) state.bg.video = '';
     state.bg.slides = state.bg.slides.filter((s) => s !== id);
+    touch([id]);
     pruneMedia();
     return commit();
   });
-  ipcMain.handle('aria:appearance-thumbs', (e) => (fromSettings(e) ? Object.fromEntries(state.media.map((m) => [m.id, thumb(m)])) : {}));
+  // Delete a recent picture/video for good (only when nothing uses it).
+  ipcMain.handle('aria:appearance-forget', (e, id) => {
+    if (!fromSettings(e) || inUse().has(id)) return publicState();
+    const m = state.media.find((x) => x.id === id);
+    if (m) { deleteFile(m); state.media = state.media.filter((x) => x !== m); }
+    return commit();
+  });
+  // Framing for one picture/video: position, zoom, rotation, flip.
+  ipcMain.handle('aria:appearance-frame', (e, id, frame) => {
+    if (!fromSettings(e)) return publicState();
+    const m = state.media.find((x) => x.id === id);
+    if (m && frame && typeof frame === 'object') m.frame = cleanFrame({ ...m.frame, ...frame });
+    return commit();
+  });
+  // Aria's window size, so the framing preview has the same shape.
+  ipcMain.handle('aria:appearance-window', (e) => {
+    if (!fromSettings(e)) return null;
+    const w = ctx.getWin();
+    const [cw, ch] = w && !w.isDestroyed() ? w.getContentSize() : [1280, 860];
+    return { w: cw, h: ch };
+  });
   // Raw bytes of one media file, for blob: URLs in the page or the preview.
   ipcMain.handle('aria:appearance-media', async (e, id) => {
     if (!any(e)) return null;
@@ -374,18 +446,17 @@ function init(context) {
       if (st.size > 90 * 1024 * 1024) throw new Error('size');
       const t = JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8'));
       if (t.kind !== 'aria-theme') throw new Error('kind');
-      const map = {};
+      const map = Object.create(null);
       fs.mkdirSync(mediaDir(), { recursive: true });
       for (const m of Array.isArray(t.media) ? t.media.slice(0, MAX_SLIDES + 2) : []) {
-        const ext = String(m.ext || '').toLowerCase();
+        const ext = String(m && m.ext || '').toLowerCase();
         if (![...IMAGE_EXT, ...VIDEO_EXT].includes(ext) || typeof m.data !== 'string') continue;
         const buf = Buffer.from(m.data, 'base64');
-        if (!buf.length || buf.length > (VIDEO_EXT.includes(ext) ? MAX_VIDEO : MAX_IMAGE)) continue;
+        if (buf.length < 17 || buf.length > (VIDEO_EXT.includes(ext) ? MAX_VIDEO : MAX_IMAGE) || !sameKind(ext === 'jpeg' ? 'jpg' : ext, sniff(buf))) continue;
         const id = crypto.randomBytes(8).toString('hex');
         fs.writeFileSync(path.join(mediaDir(), `${id}.${ext}`), buf);
-        const sz = VIDEO_EXT.includes(ext) ? { width: 0, height: 0 } : imageSize(path.join(mediaDir(), `${id}.${ext}`));
-        state.media.push({ id, ext, kind: VIDEO_EXT.includes(ext) ? 'video' : 'image', name: str(m.name, 120, 'picture'), size: buf.length, w: sz.width, h: sz.height });
-        map[m.id] = id;
+        state.media.push(cleanMedia({ ...m, id, ext, size: buf.length, used: Date.now() }));
+        if (typeof m.id === 'string') map[m.id] = id;
       }
       const bg = { ...t.bg, image: map[t.bg?.image] || '', video: map[t.bg?.video] || '', slides: (t.bg?.slides || []).map((x) => map[x]).filter(Boolean) };
       const name = str(path.basename(r.filePaths[0]).replace(/\.(ariatheme|json)$/i, ''), 40, 'Imported');
@@ -410,6 +481,7 @@ function init(context) {
     const s = ctx.getSettingsWin();
     if (s && !s.isDestroyed()) s.webContents.send('aria:appearance-health', state.health);
   });
+  ipcMain.on('aria:appearance-toggle-hidden', (e) => { if (fromPage(e)) { state.bg.hidden = !state.bg.hidden; commit(); } });
   ipcMain.on('aria:appearance-recheck', (e) => {
     if (!fromSettings(e)) return;
     for (const w of [ctx.getWin(), ctx.getQuickWin()]) if (w && !w.isDestroyed()) w.webContents.send('aria:appearance-recheck');
@@ -419,4 +491,10 @@ function init(context) {
   scheduleTimer = setInterval(() => tickSchedule(false), 30 * 1000);
 }
 
-module.exports = { init, publicState };
+// For main.js: the title-bar mode is read when the main window is created.
+function titlebarWanted() { return !!state.bg.titlebar; }
+function setTitlebarActive(on) { titlebarActive = !!on; }
+function isHidden() { return !!state.bg.hidden; }
+function setHidden(on) { state.bg.hidden = !!on; commit(); }
+
+module.exports = { init, publicState, titlebarWanted, setTitlebarActive, isHidden, setHidden };
