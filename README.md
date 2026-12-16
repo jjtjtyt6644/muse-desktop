@@ -4,10 +4,10 @@
 
 # Aria Desktop
 
-### Your Muse agent, made for Windows.
+### Your Muse agent, your way.
 
-The full [Muse](https://muse.ai) experience in a real desktop app, with the things a browser tab
-can't do: global hotkeys, a quick-chat overlay, your own backgrounds and themes,
+The [Muse](https://muse.ai) desktop app for people who want more: your own backgrounds and themes,
+frosted glass, nine typing animations, global hotkeys, a quick-chat overlay,
 and a live look at what your agent is doing.
 
 <br>
@@ -27,6 +27,11 @@ and a live look at what your agent is doing.
 <br>
 
 ## Why Aria
+
+Meta now has an official Muse app for Windows in the Microsoft Store (since 15 December 2026).
+Aria is the independent alternative for people who want to make Muse their own and see what's going
+on under the hood. It keeps its own sign-in and settings, so you can have both installed side by side.
+
 
 <table>
 <tr>
