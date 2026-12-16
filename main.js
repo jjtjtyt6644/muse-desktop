@@ -5,6 +5,7 @@
 const { app, BrowserWindow, Tray, Menu, globalShortcut, shell, nativeImage,
         session, desktopCapturer, clipboard, screen, Notification, ipcMain, dialog, powerSaveBlocker, powerMonitor } = require('electron');
 const path = require('path');
+const url = require('url');
 const fs = require('fs');
 const installer = require('./installer');
 const appearance = require('./appearance');
@@ -176,6 +177,40 @@ function toggleMini() {
 
 // Ctrl+Shift+S: screenshot the primary display to the clipboard, then
 // pop Aria open so Junyu can just Ctrl+V it into chat.
+// Files copied in Explorer, as paths (the clipboard holds them as file:// links).
+function clipboardFilePaths() {
+  let paths = [];
+  try {
+    paths = String(clipboard.read('text/uri-list') || '').split(/\r?\n/).map((s) => s.trim())
+      .filter((s) => /^file:/i.test(s)).map((u) => { try { return url.fileURLToPath(u); } catch { return ''; } }).filter(Boolean);
+  } catch {}
+  if (!paths.length && process.platform === 'win32') {
+    try {
+      const p = clipboard.readBuffer('FileNameW').toString('utf16le').split('\0')[0];
+      if (/^(?:[a-zA-Z]:\\|\\\\)/.test(p)) paths = [p];
+    } catch {}
+  }
+  return paths.slice(0, 10);
+}
+const ATTACH_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', svg: 'image/svg+xml',
+  avif: 'image/avif', heic: 'image/heic', pdf: 'application/pdf', txt: 'text/plain', md: 'text/markdown', csv: 'text/csv', json: 'application/json',
+  html: 'text/html', mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', zip: 'application/zip' };
+// Read files to attach in Muse: regular files only, at most 10, 50 MB each.
+async function readAttachments(paths) {
+  const out = [];
+  for (const p of paths.slice(0, 10)) {
+    try {
+      if (!path.isAbsolute(p)) continue;
+      const st = await fs.promises.stat(p);
+      if (!st.isFile() || st.size > 50 * 1048576) continue;
+      const ext = path.extname(p).slice(1).toLowerCase();
+      out.push({ name: path.basename(p), type: ATTACH_MIME[ext] || 'application/octet-stream', bytes: await fs.promises.readFile(p) });
+    } catch {}
+  }
+  return out;
+}
 async function screenshotToChat() {
   try {
     const display = screen.getPrimaryDisplay();
@@ -276,6 +311,22 @@ function toggleFloatButton() {
   <div class="f idle${settings.reduceMotion ? ' rm' : ''}" id="f"><img src="${iconUrl}" alt=""><div class="ring"></div></div>
   </body></html>`));
   floatWin.setAlwaysOnTop(true, 'screen-saver');
+  // The window is a little bigger than the icon (room for its shadow and ring). Only
+  // the icon itself takes the mouse: everywhere else clicks, scrolls and drags go
+  // straight through to whatever is underneath. Checked from here, not the page, so
+  // it also works while a file is being dragged over from Explorer.
+  let inside = null;
+  fw.setIgnoreMouseEvents(true);
+  const hit = setInterval(() => {
+    if (fw.isDestroyed()) { clearInterval(hit); return; }
+    const p = screen.getCursorScreenPoint(), b = fw.getBounds();
+    const dx = Math.abs(p.x - (b.x + b.width / 2)), dy = Math.abs(p.y - (b.y + b.height / 2)), h = size / 2;
+    // Rounded-square icon: inside the square, minus the corners outside the rounding.
+    const cr = r, over = dx <= h && dy <= h && !(dx > h - cr && dy > h - cr && Math.hypot(dx - (h - cr), dy - (h - cr)) > cr);
+    const want = over || !!floatDrag;
+    if (want !== inside) { inside = want; fw.setIgnoreMouseEvents(!want); }
+  }, 60);
+  fw.on('closed', () => clearInterval(hit));
 }
 function floatSender(e) { return floatWin && !floatWin.isDestroyed() && e.sender === floatWin.webContents; }
 function floatMenu() {
@@ -600,10 +651,18 @@ function registerShortcuts() {
     globalShortcut.register('Control+Alt+Space', toggleQuickChat);
   }
   globalShortcut.register('Control+Shift+P', () => { if (win) win.setAlwaysOnTop(!win.isAlwaysOnTop(), 'floating'); });
-  globalShortcut.register('Control+Shift+Q', () => {
-    const text = clipboard.readText();
+  globalShortcut.register('Control+Shift+Q', async () => {
+    let files = await readAttachments(clipboardFilePaths());
+    if (!files.length) {
+      const img = clipboard.readImage();
+      if (!img.isEmpty()) files = [{ name: 'pasted-image.png', type: 'image/png', bytes: img.toPNG() }];
+    }
+    const text = files.length ? '' : clipboard.readText();
     showWin();
-    if (text) setTimeout(() => win.webContents.send('aria:insert-text', text), 250);
+    setTimeout(() => {
+      if (files.length) win.webContents.send('aria:attach', files);
+      else if (text) win.webContents.send('aria:insert-text', text);
+    }, 250);
   });
 }
 
@@ -713,10 +772,20 @@ if (FLOW) {
       const [x, y] = floatWin.getPosition();
       try { fs.writeFileSync(floatStateFile(), JSON.stringify({ x, y })); } catch {}
     });
-    ipcMain.on('aria:float-drop', (e, paths) => {
+    ipcMain.on('aria:float-drop', async (e, paths) => {
       if (!floatSender(e) || !Array.isArray(paths)) return;
+      const files = await readAttachments(paths.filter((p) => typeof p === 'string'));
       showWin();
-      setTimeout(() => win.webContents.send('aria:insert-text', paths.join('\n')), 300);
+      setTimeout(() => {
+        if (files.length) win.webContents.send('aria:attach', files);
+        else win.webContents.send('aria:insert-text', paths.filter((p) => typeof p === 'string').join('\n'));
+      }, 300);
+    });
+    // Ctrl+V with files copied in Explorer: the page only gets their names, so it
+    // asks here for the files themselves. Only what is on the clipboard right now.
+    ipcMain.handle('aria:clipboard-files', async (e) => {
+      if (![win, quickWin].some((w) => w && !w.isDestroyed() && e.sender === w.webContents)) return [];
+      return readAttachments(clipboardFilePaths());
     });
     ipcMain.on('aria:net-status', (_e, online) => {
   if (online && win && !win.isDestroyed()) {

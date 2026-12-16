@@ -50,7 +50,7 @@ const { ipcRenderer } = require('electron');
   const mix = (h, w, t) => { const a = hexRgb(h), b = hexRgb(w); return '#' + a.map((v, i) => Math.round(v + (b[i] - v) * t).toString(16).padStart(2, '0')).join(''); };
   const lum = (h) => { const [r, g, b] = hexRgb(h).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
   const motionOff = () => reduceMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const bgOn = () => A && !A.bg.hidden && A.bg.type !== 'none' && !(A.bg.type === 'image' && !A.bg.image) && !(A.bg.type === 'video' && !A.bg.video) && !(A.bg.type === 'slides' && !A.bg.slides.length);
+  const bgOn = () => A && !A.bg.hidden && !(A.chrome && A.chrome.window === 'quick' && A.bg.quick === false) && A.bg.type !== 'none' && !(A.bg.type === 'image' && !A.bg.image) && !(A.bg.type === 'video' && !A.bg.video) && !(A.bg.type === 'slides' && !A.bg.slides.length);
 
   // ---------------------------------------------------------------- colours
   function captureBase() {
@@ -84,19 +84,25 @@ const { ipcRenderer } = require('electron');
     const s = SEL, out = [];
     const bg = A.bg, chat = A.chat;
     out.push(`[data-aria-hidden]{opacity:0 !important}
-[data-aria-twin]{position:absolute !important;margin:0 !important;pointer-events:none !important;box-sizing:border-box}
+[data-aria-twin]{position:absolute !important;margin:0 !important;pointer-events:none !important;box-sizing:border-box;background:none !important;backdrop-filter:none !important;-webkit-backdrop-filter:none !important;box-shadow:none !important;border-color:transparent !important;outline:none !important}
 [data-aria-twin][data-aria-mt0]>:first-child{margin-top:0 !important}
 [data-aria-twin][data-aria-mb0]>:is(:last-child,:has(+ .aria-cursor:last-child)){margin-bottom:0 !important}
 [data-aria-twin] .aw{animation-duration:var(--aria-dur,380ms);animation-timing-function:${EASE};animation-fill-mode:both}
 [data-aria-twin].aria-fx-fade .aw{position:relative;animation-name:aria-fade}
 [data-aria-twin].aria-fx-blur .aw{animation-name:aria-blur}
+[data-aria-twin].aria-fx-slide .aw{position:relative;animation-name:aria-slide}
+[data-aria-twin].aria-fx-rise .aw{position:relative;animation-name:aria-rise;animation-duration:calc(var(--aria-dur,380ms) * 1.4)}
+[data-aria-twin].aria-fx-ink .aw{animation-name:aria-ink;animation-duration:calc(var(--aria-dur,380ms) * 2.2)}
+[data-aria-twin].aria-fx-word .aw{animation-name:aria-show;animation-duration:1ms;animation-timing-function:linear}
 [data-aria-twin].aria-fx-glow .aw{animation-name:aria-glow;animation-duration:calc(var(--aria-dur,380ms) * 2.4)}
 [data-aria-twin].aria-fx-type .aw{position:relative;animation-name:aria-show;animation-duration:1ms;animation-timing-function:linear}
-[data-aria-twin].aria-fx-type .aw::after{content:"";position:absolute;right:-2px;top:.15em;bottom:.1em;width:2px;border-radius:1px;background:var(--aria-glow);opacity:0;animation:aria-blip var(--aria-step,30ms) steps(1) 1;animation-delay:inherit}
 [data-aria-twin] .aria-cursor{position:absolute;left:0;top:0;width:2px;border-radius:2px;background:var(--aria-glow);box-shadow:0 0 6px var(--aria-glow);pointer-events:none;will-change:transform;opacity:0}
 [data-aria-twin] .aria-cursor.idle{animation:aria-blink 1.05s steps(1) infinite}
 @keyframes aria-fade{from{opacity:0;top:.45em}to{opacity:1;top:0}}
-@keyframes aria-blur{from{opacity:0;filter:blur(.28em)}to{opacity:1;filter:blur(0)}}
+@keyframes aria-blur{from{opacity:0;-webkit-text-fill-color:transparent;text-shadow:0 0 .3em currentColor}55%{opacity:1}to{opacity:1;text-shadow:0 0 0 transparent}}
+@keyframes aria-slide{from{opacity:0;left:-.6em}to{opacity:1;left:0}}
+@keyframes aria-rise{from{opacity:0;top:.9em}60%{opacity:1}to{opacity:1;top:0}}
+@keyframes aria-ink{0%{opacity:0;color:var(--aria-glow)}25%{opacity:1;color:var(--aria-glow)}}
 @keyframes aria-glow{0%{opacity:0;color:var(--aria-glow);text-shadow:0 0 .7em var(--aria-glow)}22%{opacity:1;color:var(--aria-glow)}100%{text-shadow:0 0 0 transparent}}
 @keyframes aria-show{from{opacity:0}to{opacity:1}}
 @keyframes aria-blip{from{opacity:1}to{opacity:1}}
@@ -300,7 +306,7 @@ body{height:100% !important}
   }
   // Size and place one layer: stage (blur, drift) → picture box (turn, flip) → picture.
   function placeLayer(stage, pic, m, opts) {
-    const bg = A.bg, fr = (m && m.frame) || FRAME0;
+    const bg = A.bg, fr = (m && ((A.chrome && A.chrome.window === 'quick' && m.frameQ) || m.frame)) || FRAME0;
     const pad = opts.cssBlur ? Math.ceil(opts.cssBlur * 2) : 0;
     stage.style.inset = `-${pad}px`;
     stage.style.filter = opts.cssBlur ? `blur(${opts.cssBlur}px)` : '';
@@ -722,7 +728,8 @@ body{height:100% !important}
   const growth = new Map(); // element -> last time its text grew (fallback detection)
 
   const typingOn = () => A && A.typing.style !== 'muse' && !motionOff();
-  function settleMs() { const d = DUR[A.typing.speed - 1]; return A.typing.style === 'glow' ? d * 2.4 : A.typing.style === 'type' ? 60 : d; }
+  const SETTLE = { glow: 2.4, ink: 2.2, rise: 1.4 };
+  function settleMs() { const d = DUR[A.typing.speed - 1], st = A.typing.style; return st === 'type' || st === 'word' ? 60 : d * (SETTLE[st] || 1); }
 
   function activeReplies(now) {
     if (SEL.reply === PRIMARY.reply) return $$('[data-hatch-markdown-streaming="true"]');
@@ -759,7 +766,15 @@ body{height:100% !important}
     st.times.length = p;
     const add = text.length - p;
     if (add <= 0) { st.text = text; return; }
-    if (st.style === 'type') {
+    if (st.style === 'word') {
+      const base = TYPE_RATE[A.typing.speed - 1] / 5.5; // words per second
+      const words = (text.slice(p).match(/\S+\s*|\s+/g) || []).length;
+      const backlog = Math.max(0, (st.tail - now) / 1000);
+      const rate = Math.max(base, (words + backlog * base) / 2.5);
+      let t = Math.max(now, st.tail);
+      for (let i = p; i < text.length; i++) { if (i === p || (/\s/.test(text[i - 1]) && !/\s/.test(text[i]))) t += 1000 / rate; st.times[i] = t; }
+      st.tail = t;
+    } else if (st.style === 'type') {
       const base = TYPE_RATE[A.typing.speed - 1];
       const backlog = Math.max(0, (st.tail - now) / 1000);
       const rate = Math.max(base, (add + backlog * base) / 2.5); // never fall more than ~2.5s behind
@@ -859,7 +874,7 @@ body{height:100% !important}
     // Spans still animating carry the time they appear; settled text is plain text.
     let next = null, prev = null;
     // A word counts as shown once it's mostly faded in, so the cursor never runs ahead.
-    const lag = st.style === 'type' ? 0 : DUR[A.typing.speed - 1] * (st.style === 'glow' ? 0.5 : 0.45);
+    const lag = st.style === 'type' || st.style === 'word' ? 0 : DUR[A.typing.speed - 1] * ({ glow: 0.5, ink: 0.4, rise: 0.6 }[st.style] || 0.45);
     for (const sp of tw.querySelectorAll('.aw')) { if (+sp.dataset.t + lag <= now) prev = sp; else { next = sp; break; } }
     const lift = (el) => parseFloat(getComputedStyle(el).top) || 0; // "Fade up" moves words with top
     let x, y, h;
@@ -932,6 +947,12 @@ body{height:100% !important}
 
   // Fallback when Muse's "still writing" flag is gone: find where reply text grows.
   const blockTags = new Set(['P', 'UL', 'OL', 'LI', 'PRE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'TABLE', 'HR', 'DIV', 'SPAN', 'STRONG', 'EM', 'CODE', 'A']);
+  // Has a background, glass, border or shadow of its own (the bubble, a card...).
+  function paints(el) {
+    const cs = getComputedStyle(el), c = parseRgb(cs.backgroundColor);
+    return (c && c[3] > 0.05) || cs.backgroundImage !== 'none' || (cs.backdropFilter && cs.backdropFilter !== 'none')
+      || cs.boxShadow !== 'none' || parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.borderLeftWidth) > 0;
+  }
   function replyRootFor(node) {
     let el = node.nodeType === 3 ? node.parentElement : node;
     const msg = el && el.closest(SEL.message);
@@ -939,6 +960,7 @@ body{height:100% !important}
     for (let i = 0; el && el.parentElement && el.parentElement !== msg && i < 10; i++) {
       const p = el.parentElement;
       if ([...p.children].some((c) => !blockTags.has(c.tagName) || c.querySelector('button'))) break;
+      if (p.matches(SEL.bubble) || paints(p)) break;
       el = p;
     }
     return el;

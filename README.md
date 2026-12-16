@@ -26,7 +26,16 @@ built-in inspector that shows what your agent is doing in real time.
 
 ---
 
-## 🆕 What's new in 1.8.2
+## 🆕 What's new in 1.8.3
+
+- **Floating button stays out of the way** — only the icon itself catches the mouse now. Clicks, scrolling and dragging right next to it reach whatever is underneath
+- **Pasting files works** — copy pictures or files in File Explorer and press Ctrl+V in Muse: they attach as real files instead of pasting their names. Dropping files on the floating button and Ctrl+Shift+Q attach real files too, and Ctrl+Shift+Q now also pastes a copied picture or screenshot
+- **Quick chat gets its own framing** — under Background → Position and size, switch between Main window and Quick chat to place and zoom the picture for each. Or turn the background off for Quick chat under More options
+- **Four new typing styles** — Slide in, Rise, Ink and Word by word, alongside Fade up, Soft focus, Glow and Typewriter
+- **No more dark smeared box while replies type** — the animated text never carries a copy of the bubble's background, and Soft focus (was Blur in) no longer smears over frosted glass
+- Typewriter no longer draws a second cursor
+
+## What's new in 1.8.2
 
 - **Fix a spot** — if part of Muse ever looks wrong with Aria's styling (after a Muse update, say), open Settings → Appearance → More, click **Fix a spot**, then click that part in Muse. Aria leaves it in Muse's own style from then on, no update needed. Each fix can be undone
 - **No more blurry box at the top of the chat** with a background on. Muse's soft fade there is now simply see-through

@@ -38,7 +38,7 @@ const FONTS = {
 };
 const CHAT_FONTS = ['', 'Inter', 'Space Grotesk', 'Segoe UI', 'Georgia', 'system-ui'];
 const CODE_FONTS = ['', 'Cascadia Code', 'Consolas'];
-const STYLES = ['muse', 'fade', 'blur', 'type', 'glow'];
+const STYLES = ['muse', 'fade', 'blur', 'type', 'glow', 'slide', 'rise', 'ink', 'word'];
 const SOUNDS = ['off', 'chime', 'pop', 'bell'];
 const FITS = ['fill', 'fit', 'center', 'tile'];
 const BG_TYPES = ['none', 'gradient', 'image', 'slides', 'video'];
@@ -61,7 +61,7 @@ const DEFAULT = () => ({
   v: 1,
   theme: 'muse',
   bg: { type: 'none', gradient: 'mint', image: '', slides: [], video: '', fit: 'fill', dim: 40, blur: 0, panel: 78, panelBlur: 14, drift: false, slideSecs: 30,
-    cover: true, titlebar: false, autoDim: true, saver: true, hidden: false },
+    cover: true, titlebar: false, autoDim: true, saver: true, hidden: false, quick: true },
   chat: { accent: '', tint: true, font: '', codeFont: '', scale: 100, width: 0 },
   typing: { style: 'muse', speed: 3, caret: true, sound: 'off', volume: 40 },
   schedule: { on: false, day: 'mint', night: 'dusk', dayAt: '07:00', nightAt: '19:30' },
@@ -110,6 +110,7 @@ function cleanBg(b = {}, base = DEFAULT().bg) {
     autoDim: typeof b.autoDim === 'boolean' ? b.autoDim : (base.autoDim ?? true),
     saver: typeof b.saver === 'boolean' ? b.saver : (base.saver ?? true),
     hidden: typeof b.hidden === 'boolean' ? b.hidden : !!base.hidden,
+    quick: typeof b.quick === 'boolean' ? b.quick : (base.quick ?? true),
   };
 }
 // Per-picture framing. x/y: the point of the picture kept in view (percent of the window).
@@ -136,7 +137,7 @@ function cleanFrame(f = {}) {
 function cleanMedia(m) {
   return { id: m.id, ext: m.ext, kind: VIDEO_EXT.includes(m.ext) ? 'video' : 'image', name: str(m.name, 120, 'picture'),
     size: num(m.size, 0, MAX_VIDEO, 0), w: num(m.w, 0, 20000, 0), h: num(m.h, 0, 20000, 0), anim: !!m.anim,
-    frame: cleanFrame(m.frame), used: num(m.used, 0, 1e13, 0) };
+    frame: cleanFrame(m.frame), frameQ: m.frameQ && typeof m.frameQ === 'object' ? cleanFrame(m.frameQ) : null, used: num(m.used, 0, 1e13, 0) };
 }
 function cleanChat(c = {}, base = DEFAULT().chat) {
   return {
@@ -209,19 +210,20 @@ function save() {
 let titlebarActive = false;
 
 // What the page and the settings window are told. `chrome` describes the window the page is in.
-function publicState(isMain = false) {
+function publicState(isMain = false, isQuick = false) {
   return {
     theme: state.theme, bg: state.bg, chat: state.chat, typing: state.typing, schedule: state.schedule, watch: state.watch, spots: state.spots,
     saved: state.saved.map((t) => ({ id: t.id, name: t.name, accent: t.chat.accent, bg: t.bg })),
     media: state.media, presets: PRESETS, gradients: GRADIENTS, learned: state.learned, health: state.health,
     fonts: { chat: CHAT_FONTS, code: CODE_FONTS },
-    chrome: { titlebar: titlebarActive && isMain, titlebarActive },
+    chrome: { titlebar: titlebarActive && isMain, titlebarActive, window: isQuick ? 'quick' : 'main' },
   };
 }
 function targets() { return [ctx.getWin(), ctx.getQuickWin(), ctx.getSettingsWin()].filter((w) => w && !w.isDestroyed()); }
 function broadcast() {
   const main = ctx.getWin();
-  for (const w of targets()) w.webContents.send('aria:appearance-changed', publicState(w === main));
+  const quick = ctx.getQuickWin();
+  for (const w of targets()) w.webContents.send('aria:appearance-changed', publicState(w === main, w === quick));
   if (ctx.onChange) try { ctx.onChange(); } catch {}
 }
 function commit() { save(); broadcast(); return publicState(); }
@@ -319,7 +321,8 @@ function init(context) {
   const any = (e) => fromPage(e) || fromSettings(e);
 
   const isMain = (e) => { const w = ctx.getWin(); return !!(w && !w.isDestroyed() && e.sender === w.webContents); };
-  ipcMain.handle('aria:appearance-get', (e) => (any(e) ? publicState(isMain(e)) : null));
+  const isQuick = (e) => { const w = ctx.getQuickWin(); return !!(w && !w.isDestroyed() && e.sender === w.webContents); };
+  ipcMain.handle('aria:appearance-get', (e) => (any(e) ? publicState(isMain(e), isQuick(e)) : null));
   ipcMain.handle('aria:appearance-set', (e, patch) => {
     if (!fromSettings(e) || !patch || typeof patch !== 'object') return publicState();
     if (patch.bg) state.bg = cleanBg({ ...state.bg, ...patch.bg }, state.bg);
@@ -413,17 +416,21 @@ function init(context) {
     return commit();
   });
   // Framing for one picture/video: position, zoom, rotation, flip.
-  ipcMain.handle('aria:appearance-frame', (e, id, frame) => {
+  // which: 'main' (Aria's window) or 'quick' (Quick chat, its own shape and framing).
+  ipcMain.handle('aria:appearance-frame', (e, id, frame, which) => {
     if (!fromSettings(e)) return publicState();
     const m = state.media.find((x) => x.id === id);
-    if (m && frame && typeof frame === 'object') m.frame = cleanFrame({ ...m.frame, ...frame });
+    if (m && frame && typeof frame === 'object') {
+      if (which === 'quick') m.frameQ = cleanFrame({ ...(m.frameQ || m.frame), ...frame });
+      else m.frame = cleanFrame({ ...m.frame, ...frame });
+    }
     return commit();
   });
   // Aria's window size, so the framing preview has the same shape.
-  ipcMain.handle('aria:appearance-window', (e) => {
+  ipcMain.handle('aria:appearance-window', (e, which) => {
     if (!fromSettings(e)) return null;
-    const w = ctx.getWin();
-    const [cw, ch] = w && !w.isDestroyed() ? w.getContentSize() : [1280, 860];
+    const w = which === 'quick' ? ctx.getQuickWin() : ctx.getWin();
+    const [cw, ch] = w && !w.isDestroyed() ? w.getContentSize() : which === 'quick' ? [440, 600] : [1280, 860];
     return { w: cw, h: ch };
   });
   // Raw bytes of one media file, for blob: URLs in the page or the preview.

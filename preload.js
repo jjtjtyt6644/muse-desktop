@@ -799,6 +799,53 @@ ipcRenderer.on('aria:toggle-inspector', () => {
 ipcRenderer.on('aria:palette', togglePalette);
 ipcRenderer.on('aria:insert-text', (_e, text) => insertText(text));
 
+// ---- Attaching files to the message box ----
+// Muse takes attachments the way a browser pastes them, so Aria hands files over as
+// a paste into the message box (or its file picker if the paste isn't taken).
+let attaching = false;
+function composerInput() {
+  return document.querySelector('[data-hatch-composer-chrome] textarea, [data-hatch-composer-chrome] [contenteditable="true"]')
+    || document.querySelector('textarea, [contenteditable="true"]');
+}
+function attachFiles(list) {
+  const el = composerInput();
+  if (!el || !Array.isArray(list) || !list.length) return false;
+  const dt = new DataTransfer();
+  for (const f of list) dt.items.add(new File([f.bytes], f.name, { type: f.type, lastModified: Date.now() }));
+  el.focus();
+  attaching = true;
+  let taken = false;
+  try {
+    const ev = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true });
+    el.dispatchEvent(ev);
+    taken = ev.defaultPrevented;
+  } finally { attaching = false; }
+  if (!taken) {
+    const scope = el.closest('form') || el.closest('[data-hatch-composer-chrome]') || document;
+    const input = scope.querySelector('input[type="file"]') || document.querySelector('input[type="file"]');
+    if (input) { input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true })); }
+  }
+  return true;
+}
+ipcRenderer.on('aria:attach', (_e, files) => {
+  if (!attachFiles(files)) insertText((files || []).map((f) => f.name).join('\n'));
+});
+// Ctrl+V with files copied in Explorer: the page only sees their file:// links, so
+// Muse would paste the names. Swap in the real files.
+document.addEventListener('paste', (e) => {
+  if (attaching || !e.isTrusted) return;
+  const cd = e.clipboardData;
+  if (!cd || cd.files.length || !cd.types.includes('text/uri-list')) return;
+  if (!/^file:/im.test(cd.getData('text/uri-list'))) return;
+  if (!(e.target instanceof Element) || !e.target.closest('textarea, [contenteditable="true"]')) return;
+  const plain = cd.getData('text/plain');
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  ipcRenderer.invoke('aria:clipboard-files').then((files) => {
+    if (!(files && files.length && attachFiles(files)) && plain) insertText(plain);
+  }).catch(() => { if (plain) insertText(plain); });
+}, true);
+
 window.addEventListener('DOMContentLoaded', observe);
 if (document.readyState !== 'loading') observe();
 

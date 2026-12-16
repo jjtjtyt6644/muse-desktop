@@ -27,7 +27,8 @@ const KEYS = [
   [['Ctrl', 'F'], 'Find in page'],
   [['Ctrl', '/'], 'Shortcut list (in Aria)'],
 ];
-const STYLES = [['muse', 'Muse default'], ['fade', 'Fade up'], ['blur', 'Blur in'], ['type', 'Typewriter'], ['glow', 'Glow']];
+const STYLES = [['muse', 'Muse default'], ['fade', 'Fade up'], ['blur', 'Soft focus'], ['slide', 'Slide in'], ['rise', 'Rise'],
+  ['ink', 'Ink'], ['glow', 'Glow'], ['word', 'Word by word'], ['type', 'Typewriter']];
 const SPEEDS = ['Slowest', 'Slow', 'Normal', 'Fast', 'Fastest'];
 const DUR = [700, 520, 380, 260, 170];
 const TYPE_RATE = [28, 42, 62, 90, 135];
@@ -61,6 +62,9 @@ let current = {};
 let L = null; // appearance state
 let toastTimer = null;
 let win = { w: 1280, h: 860 }; // Aria's main window, for preview shapes
+let qwin = { w: 440, h: 600 }; // Quick chat
+let frameWin = 'main'; // which window's framing the Position card edits
+const editFrame = (m) => (m && (frameWin === 'quick' ? (m.frameQ || m.frame) : m.frame)) || FRAME0;
 
 // ------------------------------------------------------------------ toast
 function toast(text, undo, ms) {
@@ -206,7 +210,7 @@ function frameLayout(bw, bh, iw, ih, fit, fr) {
 // Draw one picture/video/gradient into a stage that stands for a window of `scale` × the real size.
 function paint(stage, pic, video, opts) {
   const { bw, bh, m, url, d, gradient, scale } = opts;
-  const fr = (m && m.frame) || FRAME0;
+  const fr = opts.fr || (m && m.frame) || FRAME0;
   const fit = gradient ? 'fill' : L.bg.fit;
   // "Actual size" and "Tile" are in screen pixels, so they shrink with the preview.
   const iw = (d.w || 0) * (fit === 'center' || fit === 'tile' ? scale : 1), ih = (d.h || 0) * (fit === 'center' || fit === 'tile' ? scale : 1);
@@ -372,6 +376,7 @@ function animateInto(el, text, style, speed, caret, linkify) {
     sp.className = 'aw';
     sp.textContent = u;
     if (style === 'type') t += (/\s/.test(u) ? 0.4 : 1) * 1000 / TYPE_RATE[speed - 1];
+    else if (style === 'word') t += 1000 / (TYPE_RATE[speed - 1] / 5.5);
     else { if (chunk % 3 === 0) t += 140; else t += stagger; chunk++; } // Muse sends a few words at a time
     sp.style.animationDelay = Math.round(t) + 'ms';
     sp.dataset.t = String(t);
@@ -380,9 +385,9 @@ function animateInto(el, text, style, speed, caret, linkify) {
     pos += u.length;
     last = sp;
   }
-  if (caret && last && style !== 'muse') startCursor(el, t0, style === 'type' ? 0 : DUR[speed - 1] * (style === 'glow' ? 0.5 : 0.45));
+  if (caret && last && style !== 'muse') startCursor(el, t0, style === 'type' || style === 'word' ? 0 : DUR[speed - 1] * ({ glow: 0.5, ink: 0.4, rise: 0.6 }[style] || 0.45));
   else stopCursor(el);
-  return t + (style === 'glow' ? DUR[speed - 1] * 2.4 : DUR[speed - 1]);
+  return t + DUR[speed - 1] * ({ glow: 2.4, ink: 2.2, rise: 1.4 }[style] || 1);
 }
 let demoTimer = null, demoKey = '';
 function playDemo() {
@@ -408,12 +413,13 @@ async function renderFramer() {
   card.hidden = !m;
   if (!m) return;
   const token = ++fToken;
-  // Same shape as Aria's window, 300 px wide (shorter windows get a wider box).
-  const ratio = (win.h || 860) / (win.w || 1280);
-  const bw = Math.round(Math.min(340, Math.max(240, 210 / ratio))), bh = Math.round(bw * ratio);
+  // Same shape as the window being framed (Aria's main window or Quick chat).
+  const W = frameWin === 'quick' ? qwin : win;
+  const ratio = (W.h || 860) / (W.w || 1280);
+  const bh = Math.round(Math.min(300, Math.max(190, 300 * ratio))), bw = Math.round(Math.min(340, bh / ratio));
   const box = $('#fbox');
   box.style.width = bw + 'px'; box.style.height = bh + 'px';
-  const k = bw / (win.w || 1280);
+  const k = bw / (W.w || 1280);
   const stage = $('#fstage'), blur = L.bg.blur * k, pad = Math.ceil(blur * 2);
   stage.style.inset = `-${pad}px`;
   stage.style.filter = blur ? `blur(${blur.toFixed(1)}px)` : '';
@@ -422,10 +428,12 @@ async function renderFramer() {
   if (token !== fToken) return;
   const vid = $('#fvid');
   let Lay;
-  if (m.kind === 'video') { setVideo(vid, url); Lay = paint(stage, $('#fpic'), vid, { bw: bw + pad * 2, bh: bh + pad * 2, m, d: { w: vid.videoWidth, h: vid.videoHeight }, scale: k }); vid.onloadeddata = () => renderFramer(); }
-  else Lay = paint(stage, $('#fpic'), vid, { bw: bw + pad * 2, bh: bh + pad * 2, m, url, d, scale: k });
+  if (m.kind === 'video') { setVideo(vid, url); Lay = paint(stage, $('#fpic'), vid, { bw: bw + pad * 2, bh: bh + pad * 2, m, fr: editFrame(m), d: { w: vid.videoWidth, h: vid.videoHeight }, scale: k }); vid.onloadeddata = () => renderFramer(); }
+  else Lay = paint(stage, $('#fpic'), vid, { bw: bw + pad * 2, bh: bh + pad * 2, m, fr: editFrame(m), url, d, scale: k });
   framerLayout = { Lay, bw, bh };
-  const fr = m.frame || FRAME0;
+  const fr = editFrame(m);
+  $$('#frame-win button').forEach((b) => b.classList.toggle('on', b.dataset.v === frameWin));
+  $('#frame-win').hidden = L.bg.quick === false;
   $('#frame-for').textContent = L.bg.type === 'slides' ? `Slide ${L.bg.slides.indexOf(id) + 1} of ${L.bg.slides.length}` : '';
   const z = $('#f-zoom'), zn = $('#f-zoom-n');
   if (document.activeElement !== z) z.value = String(fr.zoom);
@@ -440,11 +448,12 @@ let framerLayout = null, frameSend = null, framePending = {};
 function setFrame(patch, label) {
   const id = framedId(), m = mediaById(id);
   if (!m) return;
-  m.frame = { ...(m.frame || FRAME0), ...patch };
+  const which = frameWin;
+  if (which === 'quick') m.frameQ = { ...editFrame(m), ...patch }; else m.frame = { ...(m.frame || FRAME0), ...patch };
   framePending = { ...framePending, ...patch };
   preview(); renderFramer();
   clearTimeout(frameSend);
-  frameSend = setTimeout(async () => { const p = framePending; framePending = {}; await look.frame(id, p); if (label) toast(label); }, 160);
+  frameSend = setTimeout(async () => { const p = framePending; framePending = {}; await look.frame(id, p, which); if (label) toast(label); }, 160);
 }
 
 // ------------------------------------------------------------------ appearance: render
@@ -854,7 +863,7 @@ function buildLook() {
   box.addEventListener('pointerdown', (e) => {
     const m = mediaById(framedId()); if (!m || !framerLayout) return;
     box.setPointerCapture(e.pointerId); box.classList.add('grab');
-    drag = { x: e.clientX, y: e.clientY, fr: { ...(m.frame || FRAME0) } };
+    drag = { x: e.clientX, y: e.clientY, fr: { ...editFrame(m) } };
   });
   box.addEventListener('pointermove', (e) => {
     if (!drag) return;
@@ -872,17 +881,23 @@ function buildLook() {
   box.addEventListener('wheel', (e) => {
     const m = mediaById(framedId()); if (!m) return;
     e.preventDefault();
-    const z = Math.max(50, Math.min(300, (m.frame || FRAME0).zoom + (e.deltaY < 0 ? 5 : -5)));
+    const z = Math.max(50, Math.min(300, editFrame(m).zoom + (e.deltaY < 0 ? 5 : -5)));
     setFrame({ zoom: z });
   }, { passive: false });
   $('#f-zoom').addEventListener('input', (e) => { fill(e.target); $('#f-zoom-n').value = e.target.value; setFrame({ zoom: Number(e.target.value) }); });
   $('#f-zoom-n').addEventListener('change', (e) => { const v = Math.max(50, Math.min(300, Math.round(Number(e.target.value) || 100))); e.target.value = String(v); setFrame({ zoom: v }, 'Saved'); });
-  const turn = (d) => { const m = mediaById(framedId()); if (m) setFrame({ rot: (((m.frame || FRAME0).rot + d) % 360 + 360) % 360 }, 'Turned'); };
+  const turn = (d) => { const m = mediaById(framedId()); if (m) setFrame({ rot: ((editFrame(m).rot + d) % 360 + 360) % 360 }, 'Turned'); };
   $('#f-left').addEventListener('click', () => turn(-90));
   $('#f-right').addEventListener('click', () => turn(90));
-  $('#f-flip').addEventListener('click', () => { const m = mediaById(framedId()); if (m) setFrame({ flip: !(m.frame || FRAME0).flip }, 'Mirrored'); });
+  $('#f-flip').addEventListener('click', () => { const m = mediaById(framedId()); if (m) setFrame({ flip: !editFrame(m).flip }, 'Mirrored'); });
   $('#anchors').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setFrame({ x: +b.dataset.x, y: +b.dataset.y }, 'Saved'); });
   $('#frame-reset').addEventListener('click', () => setFrame({ ...FRAME0 }, 'Position and size reset'));
+  $('#frame-win').addEventListener('click', async (e) => {
+    const v = e.target.closest('button')?.dataset.v; if (!v || v === frameWin) return;
+    frameWin = v;
+    if (v === 'quick') { const q = await look.windowSize('quick'); if (q) qwin = q; }
+    renderFramer();
+  });
 
   // Themes
   $('#themes').addEventListener('click', async (e) => {
