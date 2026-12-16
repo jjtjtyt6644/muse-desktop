@@ -26,7 +26,12 @@ built-in inspector that shows what your agent is doing in real time.
 
 ---
 
-## 🆕 What's new in 1.8.0
+## 🆕 What's new in 1.8.1
+
+- **Updates find you** — Aria now looks for updates every 4 hours while it's running and after your PC wakes from sleep, not only when it starts. Handy since Aria usually stays in the tray for days
+- An update window that's already open (or downloading) is never interrupted, and if you close it, Aria waits a day before showing that version again
+
+## What's new in 1.8.0
 
 - **Drop, paste or browse** — drag a picture, GIF or video onto Settings → Appearance, paste one with Ctrl+V, or pick it with Choose file. PNG, JPG, GIF, WebP, AVIF, BMP, SVG, MP4, WebM and MOV
 - **Pictures the right way round** — phone photos that came out sideways are turned upright automatically, and you can rotate or mirror any picture yourself

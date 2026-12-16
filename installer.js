@@ -544,4 +544,6 @@ async function launchUninstall(context) {
   return true;
 }
 
-module.exports = { detectFlow, runFlow, showUpdate, launchUninstall, installKind, registerAppIdentity, download, APP_ID };
+// True while the setup/update window is open (an update may be downloading).
+const flowOpen = () => !!(flowWin && !flowWin.isDestroyed());
+module.exports = { detectFlow, runFlow, showUpdate, launchUninstall, installKind, registerAppIdentity, download, APP_ID, flowOpen };

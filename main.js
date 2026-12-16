@@ -3,7 +3,7 @@
 // tray + global hotkeys, screenshot-to-clipboard, mini always-on-top mode,
 // taskbar flash on replies, right-click menu, zoom/find, spellcheck.
 const { app, BrowserWindow, Tray, Menu, globalShortcut, shell, nativeImage,
-        session, desktopCapturer, clipboard, screen, Notification, ipcMain, dialog, powerSaveBlocker } = require('electron');
+        session, desktopCapturer, clipboard, screen, Notification, ipcMain, dialog, powerSaveBlocker, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const installer = require('./installer');
@@ -322,10 +322,18 @@ const updaterContext = () => ({
   setSetting: (k, v) => { if (validSetting(k, v)) applySetting(k, v); },
   beforeQuit: () => { quitting = true; globalShortcut.unregisterAll(); if (tray) tray.destroy(); },
 });
-// Newer release: show the update screen. Automatic checks respect "Skip this version".
+// Newer release: show the update screen. Automatic checks respect "Skip this version",
+// never disturb an update window that's already open, and after the window is
+// closed they wait a day before showing the same version again.
+const UPDATE_EVERY = (!app.isPackaged && +process.env.ARIA_UPDATE_EVERY_MS) || 4 * 3600e3, REMIND_AFTER = 24 * 3600e3; // the env override is for testing unpackaged copies only
+let lastCheck = 0, lastPrompt = { version: '', at: 0 };
 async function checkForUpdates(manual) {
+  if (!manual && installer.flowOpen()) return {};
+  lastCheck = Date.now();
   const r = await fetchLatestRelease();
-  if (r.newer && (manual || r.latest !== settings.skippedVersion)) {
+  const nagged = r.latest === lastPrompt.version && Date.now() - lastPrompt.at < REMIND_AFTER;
+  if (r.newer && (manual || (r.latest !== settings.skippedVersion && !nagged && !installer.flowOpen()))) {
+    lastPrompt = { version: r.latest, at: Date.now() };
     installer.showUpdate({ ...r, background: !manual }, updaterContext());
   } else if (manual) {
     new Notification({ title: 'Aria',
@@ -750,7 +758,12 @@ ipcMain.on('aria:turn-done', (_e, secs) => {
     if (settings.keepAwake) awakeId = powerSaveBlocker.start('prevent-display-sleep');
     if (settings.alwaysOnTop) win.setAlwaysOnTop(true, 'floating');
     registerShortcuts();
-    if (settings.autoUpdateCheck) setTimeout(() => checkForUpdates(false), 15000);
+    // Look for updates shortly after start, then every 4 hours while Aria runs (it
+    // usually lives in the tray for days), and again after the PC wakes from sleep.
+    const autoCheck = () => { if (settings.autoUpdateCheck) checkForUpdates(false).catch(() => {}); };
+    setTimeout(autoCheck, 15000);
+    setInterval(autoCheck, UPDATE_EVERY);
+    powerMonitor.on('resume', () => setTimeout(() => { if (Date.now() - lastCheck > 3600e3) autoCheck(); }, 30000));
     app.on('activate', () => { if (!win) createWindow(); else showWin(); });
   });
   app.on('before-quit', () => { quitting = true; });
