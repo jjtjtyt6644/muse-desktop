@@ -26,7 +26,14 @@ built-in inspector that shows what your agent is doing in real time.
 
 ---
 
-## 🆕 What's new in 1.8.1
+## 🆕 What's new in 1.8.2
+
+- **Fix a spot** — if part of Muse ever looks wrong with Aria's styling (after a Muse update, say), open Settings → Appearance → More, click **Fix a spot**, then click that part in Muse. Aria leaves it in Muse's own style from then on, no update needed. Each fix can be undone
+- **No more blurry box at the top of the chat** with a background on. Muse's soft fade there is now simply see-through
+- **Smoother typing** — replies no longer restart their animation from the first word every time Muse adds text
+- **A proper typing cursor** — it sits right after the last letter you can see, glides along as text appears, moves cleanly to new lines and blinks once it catches up, instead of jumping ahead
+
+## What's new in 1.8.1
 
 - **Updates find you** — Aria now looks for updates every 4 hours while it's running and after your PC wakes from sleep, not only when it starts. Handy since Aria usually stays in the tray for days
 - An update window that's already open (or downloading) is never interrupted, and if you close it, Aria waits a day before showing that version again

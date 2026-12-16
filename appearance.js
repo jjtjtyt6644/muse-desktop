@@ -66,6 +66,7 @@ const DEFAULT = () => ({
   typing: { style: 'muse', speed: 3, caret: true, sound: 'off', volume: 40 },
   schedule: { on: false, day: 'mint', night: 'dusk', dayAt: '07:00', nightAt: '19:30' },
   watch: { notify: true },
+  spots: [],
   saved: [],
   media: [],
   learned: { build: '', hooks: {} },
@@ -112,6 +113,20 @@ function cleanBg(b = {}, base = DEFAULT().bg) {
   };
 }
 // Per-picture framing. x/y: the point of the picture kept in view (percent of the window).
+// "Fix a spot": parts of Muse the user asked Aria to leave alone. Each is a
+// description of the element (tag, classes, data attributes), never page content.
+const MAX_SPOTS = 30;
+const TOKEN = /^[A-Za-z0-9_:\-./\[\]%#()!,=&>+~*]{1,80}$/;
+function cleanSpot(p) {
+  if (!p || typeof p !== 'object') return null;
+  const tag = typeof p.tag === 'string' && /^[a-z][a-z0-9-]{0,30}$/.test(p.tag) ? p.tag : '';
+  const cls = Array.isArray(p.cls) ? p.cls.filter((c) => typeof c === 'string' && TOKEN.test(c)).slice(0, 8) : [];
+  const data = Array.isArray(p.data) ? p.data.filter((a) => typeof a === 'string' && /^data-[a-z0-9-]{1,40}$/.test(a) && !a.startsWith('data-aria')).slice(0, 6) : [];
+  const edge = ['top', 'left', ''].includes(p.edge) ? p.edge : '';
+  if (!tag || (!cls.length && !data.length && !edge)) return null;
+  return { id: typeof p.id === 'string' && /^[a-f0-9]{8}$/.test(p.id) ? p.id : crypto.randomBytes(4).toString('hex'),
+    tag, cls, data, edge, label: str(p.label, 60, 'Part of Muse'), at: num(p.at, 0, 9e15, Date.now()) };
+}
 const DEFAULT_FRAME = () => ({ x: 50, y: 50, zoom: 100, rot: 0, flip: false });
 function cleanFrame(f = {}) {
   const d = DEFAULT_FRAME();
@@ -168,6 +183,7 @@ function load() {
     state.typing = cleanTyping(saved.typing, d.typing);
     state.schedule = cleanSchedule(saved.schedule, d.schedule);
     state.watch = { notify: saved.watch?.notify !== false };
+    state.spots = Array.isArray(saved.spots) ? saved.spots.map(cleanSpot).filter(Boolean).slice(-MAX_SPOTS) : [];
     state.theme = typeof saved.theme === 'string' ? saved.theme.slice(0, 40) : '';
     if (saved.learned && typeof saved.learned.build === 'string' && saved.learned.hooks && typeof saved.learned.hooks === 'object') {
       const hooks = {};
@@ -195,7 +211,7 @@ let titlebarActive = false;
 // What the page and the settings window are told. `chrome` describes the window the page is in.
 function publicState(isMain = false) {
   return {
-    theme: state.theme, bg: state.bg, chat: state.chat, typing: state.typing, schedule: state.schedule, watch: state.watch,
+    theme: state.theme, bg: state.bg, chat: state.chat, typing: state.typing, schedule: state.schedule, watch: state.watch, spots: state.spots,
     saved: state.saved.map((t) => ({ id: t.id, name: t.name, accent: t.chat.accent, bg: t.bg })),
     media: state.media, presets: PRESETS, gradients: GRADIENTS, learned: state.learned, health: state.health,
     fonts: { chat: CHAT_FONTS, code: CODE_FONTS },
@@ -482,6 +498,30 @@ function init(context) {
     if (s && !s.isDestroyed()) s.webContents.send('aria:appearance-health', state.health);
   });
   ipcMain.on('aria:appearance-toggle-hidden', (e) => { if (fromPage(e)) { state.bg.hidden = !state.bg.hidden; commit(); } });
+  // Fix a spot: Settings asks, the Muse window lets the user click the part, the page reports it.
+  ipcMain.on('aria:appearance-spot-start', (e) => {
+    if (!fromSettings(e)) return;
+    const w = ctx.getWin();
+    if (!w || w.isDestroyed()) return;
+    if (w.isMinimized()) w.restore();
+    w.show(); w.focus();
+    w.webContents.send('aria:appearance-pick');
+  });
+  ipcMain.on('aria:appearance-spot-add', (e, p) => {
+    if (!fromPage(e)) return;
+    const spot = cleanSpot({ ...p, id: undefined, at: Date.now() });
+    if (!spot) return;
+    const same = (a) => a.tag === spot.tag && a.edge === spot.edge && a.cls.join(' ') === spot.cls.join(' ') && a.data.join(' ') === spot.data.join(' ');
+    state.spots = [...state.spots.filter((a) => !same(a)), spot].slice(-MAX_SPOTS);
+    commit();
+    const s = ctx.getSettingsWin();
+    if (s && !s.isDestroyed()) s.webContents.send('aria:appearance-spot-added', spot.label);
+  });
+  ipcMain.handle('aria:appearance-spot-remove', (e, id) => {
+    if (!fromSettings(e)) return publicState();
+    state.spots = id === '*' ? [] : state.spots.filter((a) => a.id !== id);
+    return commit();
+  });
   ipcMain.on('aria:appearance-recheck', (e) => {
     if (!fromSettings(e)) return;
     for (const w of [ctx.getWin(), ctx.getQuickWin()]) if (w && !w.isDestroyed()) w.webContents.send('aria:appearance-recheck');

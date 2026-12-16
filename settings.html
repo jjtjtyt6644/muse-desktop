@@ -188,8 +188,8 @@
   .fx-blur .aw { animation-name: blurin; }
   .fx-glow .aw { animation-name: glow; animation-duration: calc(var(--pv-dur, 380ms) * 2.4); }
   .fx-type .aw, .fx-muse .aw { animation-name: show; animation-duration: 1ms; }
-  .caret { position: relative; }
-  .caret::after { content: ''; position: absolute; right: -4px; top: .15em; bottom: .1em; width: 2px; border-radius: 1px; background: var(--pv-accent, #b8f5d0); animation: blink 1.05s steps(1) infinite; }
+  .pv-cursor { position: absolute; left: 0; top: 0; width: 2px; border-radius: 2px; background: var(--pv-accent, #b8f5d0); box-shadow: 0 0 6px var(--pv-accent, #b8f5d0); pointer-events: none; will-change: transform; opacity: 0; }
+  .pv-cursor.idle { animation: blink 1.05s steps(1) infinite; }
   @keyframes fade { from { opacity: 0; top: .45em; } to { opacity: 1; top: 0; } }
   @keyframes blurin { from { opacity: 0; filter: blur(.28em); } to { opacity: 1; filter: blur(0); } }
   @keyframes glow { 0% { opacity: 0; color: var(--pv-accent, #b8f5d0); text-shadow: 0 0 .7em var(--pv-accent, #b8f5d0); } 22% { opacity: 1; color: var(--pv-accent, #b8f5d0); } 100% { text-shadow: 0 0 0 transparent; } }
@@ -209,6 +209,11 @@
   .hint-line { color: var(--muted); font-size: 12.5px; margin: 2px 2px 0; }
   .link { border: 0; background: none; padding: 0; color: var(--accent); font-weight: 600; cursor: pointer; }
   .link:hover { text-decoration: underline; }
+  .spot { display: flex; align-items: center; gap: 12px; padding: 10px 18px; border-top: 1px solid var(--border); }
+  .spot .txt { flex: 1; min-width: 0; }
+  .spot b { font-weight: 500; }
+  .spot span { color: var(--muted); font-size: 12px; margin-left: 8px; }
+  .spots-foot { display: flex; justify-content: flex-end; padding: 8px 18px 12px; border-top: 1px solid var(--border); }
 
   /* Theme cards */
   .themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; padding: 8px 16px 16px; }
@@ -486,6 +491,7 @@
               <div class="item"><div class="txt"><b>Slow drift</b><span class="d">A gentle pan across the background</span></div><label class="sw"><input type="checkbox" data-lookbool="bg.drift" aria-label="Slow drift"><span class="tr"></span><span class="kn"></span></label></div>
             </details>
           </div>
+          <p class="hint-line">Part of Muse looks wrong with your background? <button class="link" data-fixspot>Fix a spot</button></p>
         </div>
 
         <!-- Chat -->
@@ -549,6 +555,9 @@
               <div id="h-rows"></div>
               <div class="legend"><span><span class="chip ok">Matched</span>Found as expected</span><span><span class="chip adapted">Re-learned</span>Muse changed it; Aria found it again</span><span><span class="chip paused">Paused</span>Not found; that style is off until it is</span><span><span class="chip idle">Not on screen</span>Shows up once you open a chat</span></div>
             </details>
+            <div class="item"><div class="txt"><b>Something looks wrong?</b><span class="d">Click the part in Muse that looks off and Aria leaves it in Muse’s own style. No update needed</span></div>
+              <button class="btn primary" data-fixspot>Fix a spot</button></div>
+            <div id="spots"></div>
             <div class="item"><div class="txt"><b>Tell me when Muse changes</b><span class="d">A short note in Aria when something had to be re-learned or paused</span></div><label class="sw"><input type="checkbox" data-lookbool="watch.notify" aria-label="Tell me when Muse changes"><span class="tr"></span><span class="kn"></span></label></div>
           </div>
           <div class="group">

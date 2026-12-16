@@ -85,14 +85,16 @@ const { ipcRenderer } = require('electron');
     const bg = A.bg, chat = A.chat;
     out.push(`[data-aria-hidden]{opacity:0 !important}
 [data-aria-twin]{position:absolute !important;margin:0 !important;pointer-events:none !important;box-sizing:border-box}
+[data-aria-twin][data-aria-mt0]>:first-child{margin-top:0 !important}
+[data-aria-twin][data-aria-mb0]>:is(:last-child,:has(+ .aria-cursor:last-child)){margin-bottom:0 !important}
 [data-aria-twin] .aw{animation-duration:var(--aria-dur,380ms);animation-timing-function:${EASE};animation-fill-mode:both}
 [data-aria-twin].aria-fx-fade .aw{position:relative;animation-name:aria-fade}
 [data-aria-twin].aria-fx-blur .aw{animation-name:aria-blur}
 [data-aria-twin].aria-fx-glow .aw{animation-name:aria-glow;animation-duration:calc(var(--aria-dur,380ms) * 2.4)}
 [data-aria-twin].aria-fx-type .aw{position:relative;animation-name:aria-show;animation-duration:1ms;animation-timing-function:linear}
 [data-aria-twin].aria-fx-type .aw::after{content:"";position:absolute;right:-2px;top:.15em;bottom:.1em;width:2px;border-radius:1px;background:var(--aria-glow);opacity:0;animation:aria-blip var(--aria-step,30ms) steps(1) 1;animation-delay:inherit}
-[data-aria-twin] .aria-caret{position:relative}
-[data-aria-twin] .aria-caret::after{content:"";position:absolute;right:-4px;top:.15em;bottom:.1em;width:2px;border-radius:1px;background:var(--aria-glow);animation:aria-blink 1.05s steps(1) infinite;animation-delay:var(--aria-cd,0ms)}
+[data-aria-twin] .aria-cursor{position:absolute;left:0;top:0;width:2px;border-radius:2px;background:var(--aria-glow);box-shadow:0 0 6px var(--aria-glow);pointer-events:none;will-change:transform;opacity:0}
+[data-aria-twin] .aria-cursor.idle{animation:aria-blink 1.05s steps(1) infinite}
 @keyframes aria-fade{from{opacity:0;top:.45em}to{opacity:1;top:0}}
 @keyframes aria-blur{from{opacity:0;filter:blur(.28em)}to{opacity:1;filter:blur(0)}}
 @keyframes aria-glow{0%{opacity:0;color:var(--aria-glow);text-shadow:0 0 .7em var(--aria-glow)}22%{opacity:1;color:var(--aria-glow)}100%{text-shadow:0 0 0 transparent}}
@@ -128,11 +130,12 @@ ${s.user} ${s.bubble} *{color:inherit !important}`);
 body{background:transparent !important}
 [data-aria-clear]{background-color:transparent !important;background-image:none !important}
 :root,.dark,.dark-elevated,.light{--hatch-agent-bubble-bg:rgba(${r},${g},${b},${al}) !important}
-${s.message}:not(${s.user}) ${s.bubble}{${glass}}
-${s.composer}{${glass}}`);
+${s.message}:not(${s.user}) ${s.bubble}:not([data-aria-keep]){${glass}}
+${s.message}:not(${s.user}) ${s.bubble}[data-aria-keep]{background-color:rgb(${r},${g},${b}) !important}
+${s.composer}:not([data-aria-keep]){${glass}}`);
       // Sidebar and top bars: thin glass with "Cover everything", normal glass without.
       const thin = `background-color:rgba(${r},${g},${b},${(al * 0.42).toFixed(2)}) !important;background-image:none !important;backdrop-filter:blur(${pb}px) saturate(1.15) !important;-webkit-backdrop-filter:blur(${pb}px) saturate(1.15) !important`;
-      out.push(bg.cover ? `${s.dock}{${thin}}\n[data-aria-edge]{${thin}}` : `${s.dock}{${glass}}`);
+      out.push(bg.cover ? `${s.dock}:not([data-aria-keep]){${thin}}\n[data-aria-edge]{${thin}}` : `${s.dock}:not([data-aria-keep]){${glass}}`);
     }
     if (A.chrome && A.chrome.titlebar) {
       out.push(`html{padding-top:${TB}px !important;box-sizing:border-box !important;height:100% !important}
@@ -431,7 +434,7 @@ body{height:100% !important}
   // Pop-ups, menus and dialogs are never touched.
   let scanTimer = null, lastScan = 0;
   const POPUPS = '[role="dialog"],[role="menu"],[role="listbox"],[role="tooltip"],[aria-modal="true"],[data-radix-popper-content-wrapper]';
-  function clearLayers() { for (const el of $$('[data-aria-clear],[data-aria-edge]')) { el.removeAttribute('data-aria-clear'); el.removeAttribute('data-aria-edge'); } }
+  function clearLayers() { for (const el of $$('[data-aria-clear],[data-aria-edge],[data-aria-keep]')) { el.removeAttribute('data-aria-clear'); el.removeAttribute('data-aria-edge'); el.removeAttribute('data-aria-keep'); } }
   function scanLayers(force) {
     if (!bgOn()) return;
     const now = Date.now();
@@ -446,23 +449,30 @@ body{height:100% !important}
     });
     let n = 0;
     styleEl && (styleEl.disabled = true);
-    const clear = [], edges = [];
+    const clear = [], edges = [], kept = [];
     for (let el = walker.nextNode(); el && n < 4000; el = walker.nextNode(), n++) {
       const r = el.getBoundingClientRect();
       const big = r.width * r.height >= area * 0.12;
       const edge = cover && ((r.top <= 2 && r.width >= W * 0.5 && r.height <= 140) || (r.left <= 2 && r.height >= H * 0.6 && r.width <= 420));
       if (!big && !edge) continue;
+      if (matchesSpot(el)) { kept.push(el); continue; }
       const cs = getComputedStyle(el);
       const c = parseRgb(cs.backgroundColor);
       const solid = c && c[3] > 0.6 && near(c, base.rgb, cover ? 18 : 4);
       const fade = cs.backgroundImage.includes('gradient') && cs.backgroundImage.includes(`rgb(${base.rgb[0]}, ${base.rgb[1]}, ${base.rgb[2]})`);
       if (!solid && !fade) continue;
-      if (big && !edge) clear.push(el); else edges.push(el);
+      // Soft fades (like the one at the top of the chat) just go see-through: glass on
+      // them would blur the messages scrolling underneath into a smeared box.
+      if (fade && !solid) clear.push(el);
+      else if (big && !edge) clear.push(el); else edges.push(el);
     }
     styleEl && (styleEl.disabled = false);
     for (const el of $$('[data-aria-clear],[data-aria-edge]')) if (!clear.includes(el) && !edges.includes(el)) { el.removeAttribute('data-aria-clear'); el.removeAttribute('data-aria-edge'); }
     for (const el of clear) el.setAttribute('data-aria-clear', '');
     for (const el of edges) el.setAttribute('data-aria-edge', '');
+    if (A.spots && A.spots.length) for (const el of $$(`${SEL.bubble},${SEL.composer},${SEL.dock}`)) if (matchesSpot(el)) kept.push(el);
+    for (const el of $$('[data-aria-keep]')) if (!kept.includes(el)) el.removeAttribute('data-aria-keep');
+    for (const el of kept) el.setAttribute('data-aria-keep', '');
   }
 
   // ---------------------------------------------------------------- title bar
@@ -707,6 +717,7 @@ body{height:100% !important}
   // twin; when Muse is done and the last word has settled, the twin goes and
   // Muse's own text is shown again.
   const tracked = new Map();
+  const gaveUp = new WeakSet(); // replies Aria couldn't line up: Muse's own text shows, never replayed
   let replyLearned = '', typingPaused = false;
   const growth = new Map(); // element -> last time its text grew (fallback detection)
 
@@ -793,18 +804,12 @@ body{height:100% !important}
         sp.className = 'aw';
         sp.textContent = u;
         sp.style.animationDelay = Math.round((st.times[pos] ?? now) - now) + 'ms';
+        sp.dataset.t = String(Math.round(st.times[pos] ?? now));
         frag.appendChild(sp);
         lastUnit = sp;
         pos += u.length;
       }
       tn.replaceWith(frag);
-    }
-    if (A.typing.caret && streaming) {
-      if (!lastUnit) {
-        const lt = textNodes(clone).filter((n) => n.nodeValue.trim()).pop();
-        if (lt) { const sp = document.createElement('span'); sp.textContent = lt.nodeValue.slice(-1); lt.nodeValue = lt.nodeValue.slice(0, -1); lt.after(sp); lastUnit = sp; }
-      }
-      if (lastUnit) { lastUnit.classList.add('aria-caret'); lastUnit.style.setProperty('--aria-cd', Math.max(0, Math.round((st.tail - now))) + 'ms'); }
     }
     if (!st.twin) {
       st.twin = document.createElement(body.tagName);
@@ -815,16 +820,81 @@ body{height:100% !important}
     }
     const tw = st.twin;
     tw.className = (typeof body.className === 'string' ? body.className : '') + ' aria-fx-' + st.style;
+    // The copy is positioned on its own, so its first and last paragraph margins don't
+    // fold into the parent the way Muse's do. Match that, or the copy sits lower.
+    const bcs = getComputedStyle(body);
+    tw.toggleAttribute('data-aria-mt0', !parseFloat(bcs.paddingTop) && !parseFloat(bcs.borderTopWidth));
+    tw.toggleAttribute('data-aria-mb0', !parseFloat(bcs.paddingBottom) && !parseFloat(bcs.borderBottomWidth));
     tw.style.setProperty('--aria-dur', DUR[A.typing.speed - 1] + 'ms');
     tw.style.setProperty('--aria-step', Math.round(1000 / TYPE_RATE[A.typing.speed - 1] * 1.6) + 'ms');
     tw.replaceChildren(...clone.childNodes);
+    if (A.typing.caret && !isMuseStyle(st) && (streaming || now < st.tail)) {
+      if (!st.cursor) { st.cursor = document.createElement('i'); st.cursor.className = 'aria-cursor'; }
+      tw.appendChild(st.cursor);
+      if (!cursorRaf) cursorRaf = requestAnimationFrame(cursorLoop);
+    } else if (st.cursor) { st.cursor.remove(); st.cursor = null; }
     tw.style.left = body.offsetLeft + 'px';
     tw.style.top = body.offsetTop + 'px';
     tw.style.width = body.offsetWidth + 'px';
     // If the copy doesn't line up with Muse's text, stop animating this reply.
-    if (Math.abs(tw.offsetHeight - body.offsetHeight) > 6) { if (++st.fails >= 3) finish(st); } else st.fails = 0;
+    if (Math.abs(tw.offsetHeight - body.offsetHeight) > 6) { if (++st.fails >= 3) { gaveUp.add(body); finish(st); } } else st.fails = 0;
   }
+  // The typing cursor: one element per reply that sits right after the last
+  // letter you can see, glides as text appears, and blinks once it catches up.
+  let cursorRaf = 0;
+  function cursorLoop() {
+    cursorRaf = 0;
+    const now = performance.now();
+    let any = false;
+    for (const st of tracked.values()) {
+      if (!st.cursor) continue;
+      if (!st.twin || !st.cursor.isConnected || (st.ended && now > st.tail + 200)) { st.cursor.remove(); st.cursor = null; continue; }
+      placeCursor(st, now);
+      any = true;
+    }
+    if (any) cursorRaf = requestAnimationFrame(cursorLoop);
+  }
+  function placeCursor(st, now) {
+    const tw = st.twin, cur = st.cursor;
+    // Spans still animating carry the time they appear; settled text is plain text.
+    let next = null, prev = null;
+    // A word counts as shown once it's mostly faded in, so the cursor never runs ahead.
+    const lag = st.style === 'type' ? 0 : DUR[A.typing.speed - 1] * (st.style === 'glow' ? 0.5 : 0.45);
+    for (const sp of tw.querySelectorAll('.aw')) { if (+sp.dataset.t + lag <= now) prev = sp; else { next = sp; break; } }
+    const lift = (el) => parseFloat(getComputedStyle(el).top) || 0; // "Fade up" moves words with top
+    let x, y, h;
+    if (next) {
+      const r = next.getClientRects()[0];
+      if (r) { x = r.left - (st.style === 'type' ? 1 : 3); y = r.top - lift(next); h = r.height; } // in the space before the next word
+    } else if (prev) {
+      const rs = prev.getClientRects(), r = rs[rs.length - 1];
+      if (r) { x = r.right - (/\s$/.test(prev.textContent) ? Math.min(r.width, 4) : 0); y = r.top - lift(prev); h = r.height; }
+    } else {
+      const tn = textNodes(tw).filter((n) => n.nodeValue.trim()).pop();
+      if (tn) {
+        const end = tn.nodeValue.replace(/\s+$/, '').length, rg = document.createRange();
+        rg.setStart(tn, Math.max(0, end - 1)); rg.setEnd(tn, end);
+        const rs = rg.getClientRects(), r = rs[rs.length - 1];
+        if (r) { x = r.right; y = r.top; h = r.height; }
+      }
+    }
+    if (x == null) { cur.style.opacity = '0'; return; }
+    const box = tw.getBoundingClientRect();
+    const cx = Math.round(x - box.left + 1), ch = Math.max(10, Math.round(h * 0.78)), cy = Math.round(y - box.top + (h - ch) / 2);
+    const moved = cx !== st.cx || cy !== st.cy;
+    if (moved) {
+      // Glide along a line; jump straight to a new line rather than sliding across.
+      cur.style.transition = st.cy == null || Math.abs(cy - st.cy) > 2 || reduceMotion ? 'opacity .2s' : `transform .11s ${EASE}, opacity .2s`;
+      cur.style.transform = `translate(${cx}px, ${cy}px)`;
+      cur.style.height = ch + 'px';
+      st.cx = cx; st.cy = cy; st.movedAt = now;
+    }
+    cur.style.opacity = '1';
+    cur.classList.toggle('idle', now - (st.movedAt || 0) > 450);
+  }
+  const isMuseStyle = (st) => st.style === 'muse';
   function finish(st) {
+    if (st.cursor) { st.cursor.remove(); st.cursor = null; }
     if (st.twin) st.twin.remove();
     st.twin = null;
     st.body.removeAttribute('data-aria-hidden');
@@ -836,7 +906,7 @@ body{height:100% !important}
     if (!A) return;
     const now = performance.now();
     const active = activeReplies(now);
-    for (const body of active) if (!tracked.has(body)) startTrack(body, now);
+    for (const body of active) if (!tracked.has(body) && !gaveUp.has(body)) startTrack(body, now);
     for (const st of [...tracked.values()]) {
       try {
         if (!st.body.isConnected) { finish(st); continue; }
@@ -854,7 +924,7 @@ body{height:100% !important}
           else if (st.twin) { st.twin.style.left = st.body.offsetLeft + 'px'; st.twin.style.top = st.body.offsetTop + 'px'; st.twin.style.width = st.body.offsetWidth + 'px'; }
         }
         if (st.ended && now >= st.endAt) finish(st);
-      } catch { finish(st); }
+      } catch { gaveUp.add(st.body); finish(st); }
     }
     if (tracked.size) { clearTimeout(settleTimer); settleTimer = setTimeout(queueFrame, 120); }
   }
@@ -946,6 +1016,99 @@ body{height:100% !important}
     addEventListener('pointerdown', unlock, { once: true, capture: true });
     addEventListener('keydown', unlock, { once: true, capture: true });
   }
+
+  // ---------------------------------------------------------------- fix a spot
+  // The user points at a part of Muse that looks wrong; Aria remembers what that
+  // element is (tag, classes, data attributes; never its text) and leaves it alone.
+  function matchesSpot(el) {
+    const spots = A && A.spots;
+    if (!spots || !spots.length || !el.classList) return false;
+    for (const p of spots) {
+      if (el.localName !== p.tag || !p.cls.every((c) => el.classList.contains(c)) || !p.data.every((a) => el.hasAttribute(a))) continue;
+      if (p.edge) { const r = el.getBoundingClientRect(); if (p.edge === 'top' ? r.top > 2 : r.left > 2) continue; }
+      return true;
+    }
+    return false;
+  }
+  const TOKEN = /^[A-Za-z0-9_:\-./\[\]%#()!,=&>+~*]{1,80}$/;
+  // What Aria changed at this element, if anything, with a plain name for it.
+  function touched(el) {
+    if (!el || !el.matches) return '';
+    if (el.hasAttribute('data-aria-edge')) { const r = el.getBoundingClientRect(); return r.left <= 2 && r.height > r.width ? 'Sidebar' : 'Top bar'; }
+    if (el.matches(SEL.composer)) return 'Message box';
+    if (el.matches(SEL.dock)) return 'Sidebar';
+    if (el.matches(`${SEL.message}:not(${SEL.user}) ${SEL.bubble}`)) return 'Reply bubble';
+    if (el.hasAttribute('data-aria-clear')) return 'Page layer';
+    return '';
+  }
+  function spotOf(el, label) {
+    const r = el.getBoundingClientRect();
+    const edge = el.hasAttribute('data-aria-edge') ? (r.left <= 2 && r.height > r.width ? 'left' : 'top') : '';
+    return {
+      tag: el.localName, edge, label,
+      cls: [...el.classList].filter((c) => TOKEN.test(c)).slice(0, 8),
+      data: [...el.attributes].map((a) => a.name).filter((n) => /^data-[a-z0-9-]{1,40}$/.test(n) && !n.startsWith('data-aria')).slice(0, 6),
+    };
+  }
+  let picking = null;
+  function unlisten() { if (picking) for (const [t, fn] of picking.listeners) removeEventListener(t, fn, true); }
+  function stopPick() {
+    if (!picking) return;
+    unlisten();
+    picking.host.parentNode && picking.host.parentNode.removeChild(picking.host);
+    picking = null;
+  }
+  function startPick() {
+    stopPick();
+    const host = document.createElement('div');
+    host.id = 'aria-pick';
+    host.style.cssText = 'position:fixed;inset:0;z-index:2147483646;pointer-events:none;';
+    const root = host.attachShadow({ mode: 'closed' });
+    root.innerHTML = `<style>
+      :host{all:initial}
+      .box{position:fixed;border:2px solid #b8f5d0;border-radius:8px;background:rgba(184,245,208,.1);box-shadow:0 0 0 9999px rgba(0,0,0,.25);transition:all .12s ${EASE};opacity:0}
+      .tag{position:absolute;left:-2px;top:-28px;background:#b8f5d0;color:#0b1510;font:600 12px/1 "Segoe UI",system-ui,sans-serif;padding:6px 9px;border-radius:6px;white-space:nowrap}
+      .hint{position:fixed;left:50%;top:${titlebarOn() ? 44 : 14}px;transform:translateX(-50%);background:rgba(11,14,17,.94);color:#e8ecef;border:1px solid rgba(255,255,255,.12);
+        font:500 13px/1.4 "Segoe UI",system-ui,sans-serif;padding:10px 16px;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.4);white-space:nowrap}
+      .hint b{color:#b8f5d0;font-weight:600}
+    </style><div class="box" id="box"><span class="tag" id="tag"></span></div><div class="hint" id="hint">Click the part that looks wrong. Aria will leave it in Muse’s own style · <b>Esc</b> to cancel</div>`;
+    document.documentElement.appendChild(host);
+    const box = root.getElementById('box'), tag = root.getElementById('tag'), hint = root.getElementById('hint');
+    const find = (x, y) => {
+      for (const el of document.elementsFromPoint(x, y)) {
+        if (el.id === 'aria-pick' || el.id === 'aria-background' || el.id === 'aria-titlebar') continue;
+        const label = touched(el);
+        if (label) return { el, label };
+      }
+      return null;
+    };
+    const move = (e) => {
+      const hit = find(e.clientX, e.clientY);
+      if (!hit) { box.style.opacity = '0'; return; }
+      const r = hit.el.getBoundingClientRect();
+      Object.assign(box.style, { opacity: '1', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+      tag.textContent = hit.label;
+      tag.style.top = r.top < 34 ? 'calc(100% + 6px)' : '-28px';
+    };
+    const block = (e) => { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); };
+    const click = (e) => {
+      block(e);
+      const hit = find(e.clientX, e.clientY);
+      if (!hit) { hint.innerHTML = 'Aria hasn’t restyled that part. Point at the part that looks wrong · <b>Esc</b> to cancel'; return; }
+      ipcRenderer.send('aria:appearance-spot-add', spotOf(hit.el, hit.label));
+      hit.el.setAttribute('data-aria-keep', '');
+      hit.el.removeAttribute('data-aria-clear'); hit.el.removeAttribute('data-aria-edge');
+      hint.innerHTML = `<b>Fixed.</b> Aria now leaves this ${hit.label.toLowerCase()} alone. Undo it in Settings → Appearance → More`;
+      box.style.opacity = '0';
+      unlisten();
+      picking.listeners = [];
+      setTimeout(stopPick, 2600);
+    };
+    const key = (e) => { if (e.key === 'Escape') { block(e); stopPick(); } };
+    picking = { host, listeners: [['pointermove', move], ['click', click], ['pointerdown', block], ['pointerup', block], ['mousedown', block], ['mouseup', block], ['keydown', key]] };
+    for (const [t, fn] of picking.listeners) addEventListener(t, fn, true);
+  }
+  ipcRenderer.on('aria:appearance-pick', () => { if (window.top === window) startPick(); });
 
   ipcRenderer.on('aria:appearance-changed', (_e, s) => {
     const fontChange = A && (A.chat.font !== s.chat.font || A.chat.codeFont !== s.chat.codeFont);

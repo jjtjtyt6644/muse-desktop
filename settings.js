@@ -316,6 +316,46 @@ async function preview() {
 
 // Plays a reply into an element the way Aria animates it in Muse.
 const REPLY = 'Start slow: coffee by the window, |a short walk| before noon, then a long lunch with no screens. Leave the evening open.';
+// Typing cursor in the preview: sits right after the last visible letter, glides
+// along as words appear and blinks once it has caught up (same as in Muse).
+const cursors = new Map(); // element -> { cur, t0, end, x, y, movedAt }
+let cursorRaf = 0;
+function stopCursor(el) { const c = cursors.get(el); if (c) { c.cur.remove(); cursors.delete(el); } }
+function startCursor(el, t0, lag) {
+  stopCursor(el);
+  const cur = document.createElement('i');
+  cur.className = 'pv-cursor';
+  el.style.position = 'relative';
+  el.appendChild(cur);
+  cursors.set(el, { cur, t0, lag });
+  if (!cursorRaf) cursorRaf = requestAnimationFrame(cursorLoop);
+}
+function cursorLoop() {
+  cursorRaf = 0;
+  const now = performance.now();
+  for (const [el, c] of cursors) {
+    if (!c.cur.isConnected) { cursors.delete(el); continue; }
+    const at = now - c.t0;
+    let next = null, prev = null;
+    for (const sp of el.querySelectorAll('.aw')) { if (+sp.dataset.t + c.lag <= at) prev = sp; else { next = sp; break; } }
+    const lift = (n) => parseFloat(getComputedStyle(n).top) || 0;
+    let r = null, x, y;
+    if (next) { r = next.getClientRects()[0]; if (r) { x = r.left - 3; y = r.top - lift(next); } }
+    else if (prev) { const rs = prev.getClientRects(); r = rs[rs.length - 1]; if (r) { x = r.right - (/\s$/.test(prev.textContent) ? Math.min(r.width, 4) : 0); y = r.top - lift(prev); } }
+    if (!r) { c.cur.style.opacity = '0'; continue; }
+    const box = el.getBoundingClientRect(), h = Math.round(r.height * 0.78);
+    const cx = Math.round(x - box.left + 1), cy = Math.round(y - box.top + (r.height - h) / 2);
+    if (cx !== c.x || cy !== c.y) {
+      c.cur.style.transition = c.y == null || Math.abs(cy - c.y) > 2 || current.reduceMotion ? 'none' : 'transform .11s var(--ease)';
+      c.cur.style.transform = `translate(${cx}px, ${cy}px)`;
+      c.cur.style.height = h + 'px';
+      c.x = cx; c.y = cy; c.movedAt = now;
+    }
+    c.cur.style.opacity = '1';
+    c.cur.classList.toggle('idle', now - (c.movedAt || 0) > 450);
+  }
+  if (cursors.size) cursorRaf = requestAnimationFrame(cursorLoop);
+}
 function animateInto(el, text, style, speed, caret, linkify) {
   el.className = el.className.replace(/\bfx-\w+/g, '').trim() + ' fx-' + style;
   el.style.setProperty('--pv-dur', DUR[speed - 1] + 'ms');
@@ -325,6 +365,7 @@ function animateInto(el, text, style, speed, caret, linkify) {
   const linkStart = linkify ? parts[0].length : -1, linkEnd = linkify ? linkStart + parts[1].length : -1;
   const units = style === 'type' ? [...plain] : plain.match(/\S+\s*/g) || [];
   let t = 0, pos = 0, last = null, chunk = 0, link = null;
+  const t0 = performance.now();
   const stagger = Math.min(45, DUR[speed - 1] / 6);
   for (const u of units) {
     const sp = document.createElement('span');
@@ -333,12 +374,14 @@ function animateInto(el, text, style, speed, caret, linkify) {
     if (style === 'type') t += (/\s/.test(u) ? 0.4 : 1) * 1000 / TYPE_RATE[speed - 1];
     else { if (chunk % 3 === 0) t += 140; else t += stagger; chunk++; } // Muse sends a few words at a time
     sp.style.animationDelay = Math.round(t) + 'ms';
+    sp.dataset.t = String(t);
     if (pos >= linkStart && pos < linkEnd) { if (!link) { link = document.createElement('a'); el.appendChild(link); } link.appendChild(sp); }
     else { link = null; el.appendChild(sp); }
     pos += u.length;
     last = sp;
   }
-  if (caret && last && style !== 'muse') last.classList.add('caret');
+  if (caret && last && style !== 'muse') startCursor(el, t0, style === 'type' ? 0 : DUR[speed - 1] * (style === 'glow' ? 0.5 : 0.45));
+  else stopCursor(el);
   return t + (style === 'glow' ? DUR[speed - 1] * 2.4 : DUR[speed - 1]);
 }
 let demoTimer = null, demoKey = '';
@@ -515,6 +558,7 @@ function renderLook() {
   } else $('#sched-now').textContent = 'Switch looks automatically at set times';
   renderMedia().then(() => renderThemes());
   renderHealth(L.health);
+  renderSpots();
   preview();
 }
 function ago(ms) {
@@ -524,6 +568,14 @@ function ago(ms) {
   if (m < 60) return `${m} min ago`;
   const h = Math.round(m / 60);
   return h < 36 ? `${h} h ago` : `${Math.round(h / 24)} days ago`;
+}
+function renderSpots() {
+  const spots = (L && L.spots) || [];
+  const html = spots.length ? spots.slice().reverse().map((p) => `<div class="spot"><div class="txt"><b>${esc(p.label)}</b><span>left in Muse’s style · ${ago(p.at)}</span></div>
+      <button class="btn quiet" data-unfix="${esc(p.id)}">Undo</button></div>`).join('')
+    + (spots.length > 1 ? '<div class="spots-foot"><button class="btn quiet" data-unfix="*">Undo all</button></div>' : '') : '';
+  const box = $('#spots');
+  if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
 }
 function renderHealth(h) {
   const ic = $('#h-ic'), rows = $('#h-rows');
@@ -877,6 +929,13 @@ function buildLook() {
     setLook(s);
   });
   look.onHealth((h) => { if (L) { L.health = h; renderHealth(h); } });
+  // Fix a spot: Aria switches to Muse, the user clicks the part that looks wrong.
+  document.addEventListener('click', (e) => { if (e.target.closest('[data-fixspot]')) { look.recheck(); look.fixSpot(); } });
+  $('#spots').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-unfix]'); if (!b) return;
+    await setLook(await look.unfixSpot(b.dataset.unfix), b.dataset.unfix === '*' ? 'All spots restyled again' : 'Aria styles that part again');
+  });
+  look.onSpotAdded((label) => toast(`${label} fixed. Undo it under More`, null, 4000));
   setInterval(() => L && renderHealth(L.health), 30000);
   let rt = null;
   addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => L && preview(), 120); });
