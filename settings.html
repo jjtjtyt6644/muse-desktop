@@ -456,6 +456,7 @@
   section[data-sec="bridge"] [data-btab].shown { display: block; animation: rise .3s var(--ease) both; }
   .btab-intro { color: #8d98a2; font-size: 13.5px; margin: 0 0 18px; max-width: 620px; }
   .hist { max-height: none; }
+  .mem-total { font: 600 20px var(--mono); color: var(--tone); }
   /* Appearance's pinned preview: edge to edge with the new padding, rounded like the cards */
   .look-top { top: -40px; margin: 0 -48px; padding: 0 48px; background: linear-gradient(var(--bg) 85%, transparent); }
   /* One group per tab: the tab already names it */
@@ -511,6 +512,7 @@
           <div class="item"><div class="txt"><b>Start with Windows</b><span class="d">Launch Aria when you sign in</span></div><label class="sw"><input type="checkbox" data-key="startWithWindows" aria-label="Start with Windows"><span class="tr"></span><span class="kn"></span></label></div>
           <div class="item"><div class="txt"><b>Start hidden in the tray</b><span class="d">Open quietly; bring Aria up with Ctrl+Shift+A</span></div><label class="sw"><input type="checkbox" data-key="startHidden" aria-label="Start hidden"><span class="tr"></span><span class="kn"></span></label></div>
           <div class="item"><div class="txt"><b>Close to tray</b><span class="d">The close button hides Aria instead of quitting</span></div><label class="sw"><input type="checkbox" data-key="closeToTray" aria-label="Close to tray"><span class="tr"></span><span class="kn"></span></label></div>
+          <div class="item"><div class="txt"><b>Keep Muse loaded in the tray</b><span class="d">Off saves memory: after 5 minutes hidden, Muse is unloaded and comes back when you open Aria</span></div><label class="sw"><input type="checkbox" data-key="keepPageLoaded" aria-label="Keep Muse loaded in the tray"><span class="tr"></span><span class="kn"></span></label></div>
           <div class="item"><div class="txt"><b>Keep screen awake</b><span class="d">Stop the display sleeping during long tasks</span></div><label class="sw"><input type="checkbox" data-key="keepAwake" aria-label="Keep screen awake"><span class="tr"></span><span class="kn"></span></label></div>
           <div class="item"><div class="txt"><b>Global shortcuts</b><span class="d">Shortcuts work from any app. Turn off if they clash with another app</span></div><label class="sw"><input type="checkbox" data-key="globalHotkeys" aria-label="Global shortcuts"><span class="tr"></span><span class="kn"></span></label></div>
           <div class="item"><div class="txt"><b>Ask before quitting</b><span class="d">Confirm when you choose Quit from the tray</span></div><label class="sw"><input type="checkbox" data-key="confirmQuit" aria-label="Ask before quitting"><span class="tr"></span><span class="kn"></span></label></div>
@@ -820,6 +822,7 @@
           <div class="item"><div class="txt"><b>Check automatically</b><span class="d">Look for new versions on GitHub at launch</span></div><label class="sw"><input type="checkbox" data-key="autoUpdateCheck" aria-label="Check automatically"><span class="tr"></span><span class="kn"></span></label></div>
         </div>
         <div class="group reveal">
+          <div class="item"><div class="txt"><b>Memory in use</b><span class="d" id="mem-parts">All of Aria's processes together</span></div><span class="mono mem-total" id="mem-total">…</span></div>
           <div class="item"><div class="txt"><b>App data</b><span class="d">Settings, window position, appearance and sign-in data</span></div>
             <div class="row-btns"><button class="btn" data-act="open-data-folder">Open folder</button><button class="btn" data-act="clear-cache">Clear cache</button><button class="btn" data-act="relaunch">Restart Aria</button></div></div>
           <div class="item"><div class="txt"><b>Reset settings</b><span class="d">Put General, Window and Notifications back to their defaults</span></div><button class="btn danger" id="reset">Reset settings</button></div>

@@ -1120,7 +1120,16 @@ function init(c) {
   else detectTailscale().then(() => changed());
 }
 
+// Working right now, or asked something lately: Aria's page must stay loaded.
+const isBusy = () => pending.size > 0 || queued > 0 || Date.now() - lastActionAt < 120000;
+// Hidden helper windows are closed after a minute of quiet; they reopen when needed.
+setInterval(() => {
+  if (isBusy()) return;
+  if (approveWin && !approveWin.isDestroyed() && !approveWin.isVisible()) approveWin.destroy();
+  if (overlayWin && !overlayWin.isDestroyed() && !overlayWin.isVisible() && !paused) overlayWin.destroy();
+}, 60000).unref();
+
 module.exports = {
-  init, start, stop, kill, status, setEnabled, set, action, setPaused, registerKill, onboardAfterInstall,
+  init, isBusy, start, stop, kill, status, setEnabled, set, action, setPaused, registerKill, onboardAfterInstall,
   isRunning: () => running, isPaused: () => paused, KILL_KEY, detectTailscale: () => detectTailscale(),
 };

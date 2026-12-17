@@ -166,6 +166,7 @@ A developer-tools style drawer the web app doesn't have:
 - **Unread badge and taskbar flash** when your agent replies while Aria is in the background
 - **Spell check, zoom, find in page** and a right-click "Ask Aria about this"
 - **Recovers by itself** from dropped connections and broken page loads
+- **Light on memory**: after 5 minutes hidden in the tray, Muse is unloaded and comes back when you open Aria, which takes it from about 600 MB to about 350 MB. Settings → About shows what Aria is using right now
 - **Its own installer and uninstaller**, listed in Windows Settings → Apps
 
 <p align="center"><img src="docs/screenshots/tour.jpg" alt="Welcome tour" width="80%"><br><sub>A short welcome tour on first launch.</sub></p>

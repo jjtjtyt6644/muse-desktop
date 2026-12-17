@@ -39,7 +39,7 @@ let settingsWin = null;
 const settingsFile = () => path.join(app.getPath('userData'), 'wrapper-settings.json');
 const DEFAULTS = { startWithWindows: false, floatingButton: false, keepAwake: false,
   alwaysOnTop: false, closeToTray: true, notifyTurnDone: true, autoUpdateCheck: true,
-  startHidden: false, notifyDownloads: true, zoomLevel: 0, accent: '#b8f5d0', reduceMotion: false, showDock: true, sidebarButton: true,
+  startHidden: false, notifyDownloads: true, zoomLevel: 0, accent: '#b8f5d0', reduceMotion: false, showDock: true, sidebarButton: true, keepPageLoaded: false,
   globalHotkeys: true, spellcheck: true, hardwareAcceleration: true, miniWidth: 440,
   floatSize: 'medium', inspectorWidth: 400, hideTelemetry: true, confirmQuit: false, skippedVersion: '', welcomeSeen: false,
   // Teaching Aria about this app: only with the consent box in the welcome tour.
@@ -259,7 +259,87 @@ function isInternal(url) {
   } catch { return false; }
 }
 
-function showWin() { if (win) { win.show(); win.focus(); win.flashFrame(false); } }
+function showWin() { if (win) { wake(); win.show(); win.focus(); win.flashFrame(false); } }
+
+// ------------------------------------------------------------------ memory
+// While Aria sits hidden in the tray (not just minimised) for 5 minutes, the Muse page is
+// swapped for a blank one, which frees most of its memory. It comes back when you open Aria.
+// Never while a reply is coming in, a download is running or the GUI Bridge is working.
+const SLEEP_MS = (!app.isPackaged && Number(process.env.ARIA_TEST_SLEEP_MS)) || 5 * 60 * 1000;
+const SLEEP_PAGE = 'data:text/html;charset=utf-8,' + encodeURIComponent('<!doctype html><title>Muse</title><body style="margin:0;background:#0b0e11"></body>');
+let sleepTimer = null, asleepUrl = null, waking = null, activeDownloads = 0, quickSleepTimer = null;
+const onMuse = (wc) => { try { return /^(muse|www\.muse)\.ai$/.test(new URL(wc.getURL()).hostname); } catch { return false; } };
+// Ask the page whether anything has changed on it lately. No answer counts as busy.
+function pageQuiet(wc) {
+  return new Promise((resolve) => {
+    const done = (v) => { clearTimeout(t); ipcMain.removeListener('aria:idle-reply', on); resolve(v); };
+    const t = setTimeout(() => done(false), 2000);
+    function on(e, r) { if (e.sender === wc) done(!!r && !r.streaming && r.quietMs > 45000); }
+    ipcMain.on('aria:idle-reply', on);
+    wc.send('aria:idle-query');
+  });
+}
+async function canSleep(w) {
+  if (settings.keepPageLoaded || !w || w.isDestroyed() || w.isVisible()) return false;
+  const wc = w.webContents;
+  if (!onMuse(wc) || wc.isLoading() || activeDownloads > 0 || bridge.isBusy()) return false;
+  return pageQuiet(wc);
+}
+function scheduleSleep() {
+  clearTimeout(sleepTimer);
+  sleepTimer = setTimeout(async function tryIt() {
+    if (!win || win.isDestroyed() || win.isVisible() || asleepUrl) return;
+    if (!(await canSleep(win))) { sleepTimer = setTimeout(tryIt, 30000); return; }
+    if (win.isVisible()) return;
+    asleepUrl = win.webContents.getURL();
+    win.loadURL(SLEEP_PAGE).catch(() => {});
+  }, SLEEP_MS);
+}
+function wake() {
+  clearTimeout(sleepTimer);
+  if (!asleepUrl || !win || win.isDestroyed()) return;
+  const url = asleepUrl; asleepUrl = null;
+  const wc = win.webContents;
+  waking = new Promise((r) => {
+    const t = setTimeout(r, 15000);
+    wc.once('did-finish-load', () => { clearTimeout(t); setTimeout(r, 1200); });
+  }).then(() => { waking = null; });
+  win.loadURL(url).catch(() => {});
+}
+// Send to the main page, waking it first if it was put to sleep.
+function toPage(ch, ...args) {
+  if (!win || win.isDestroyed()) return;
+  if (asleepUrl) wake();
+  if (waking) waking.then(() => { if (win && !win.isDestroyed()) win.webContents.send(ch, ...args); });
+  else win.webContents.send(ch, ...args);
+}
+// Quick chat is a second copy of Muse: close it after 5 minutes hidden.
+function scheduleQuickSleep() {
+  clearTimeout(quickSleepTimer);
+  quickSleepTimer = setTimeout(async function tryIt() {
+    const q = quickWin;
+    if (!q || q.isDestroyed() || q.isVisible()) return;
+    if (!(await canSleep(q))) { quickSleepTimer = setTimeout(tryIt, 60000); return; }
+    if (q.isVisible()) return;
+    q.destroy(); if (quickWin === q) quickWin = null;
+  }, SLEEP_MS);
+}
+// Memory in use by all of Aria's processes, in MB.
+function memoryNow() {
+  const parts = { app: 0, page: 0, graphics: 0, other: 0 };
+  for (const m of app.getAppMetrics()) {
+    const mb = (m.memory.privateBytes || m.memory.workingSetSize || 0) / 1024;
+    const k = m.type === 'Browser' ? 'app' : m.type === 'Tab' ? 'page' : m.type === 'GPU' ? 'graphics' : 'other';
+    parts[k] += mb;
+  }
+  for (const k of Object.keys(parts)) parts[k] = Math.round(parts[k]);
+  return { total: parts.app + parts.page + parts.graphics + parts.other, ...parts };
+}
+let trayBase = 'Aria — Ctrl+Shift+A';
+function setTrayTip(base) {
+  if (base) trayBase = base;
+  if (tray && !tray.isDestroyed()) tray.setToolTip(`${trayBase}\nUsing ${memoryNow().total} MB of memory`);
+}
 
 function toggleWindow() {
   if (!win) return createWindow();
@@ -356,6 +436,8 @@ function toggleQuickChat() {
     guardMuse(quickWin.webContents);
     quickWin.loadURL(HOME_URL);
     quickWin.on('close', (e) => { if (!quitting) { e.preventDefault(); quickWin.hide(); } });
+    quickWin.on('hide', scheduleQuickSleep);
+    quickWin.on('show', () => clearTimeout(quickSleepTimer));
     quickWin.webContents.on('before-input-event', (_e, input) => {
       if (input.type === 'keyDown' && input.key === 'Escape') quickWin.hide();
     });
@@ -693,6 +775,9 @@ function createWindow() {
     }
   });
   win.on('focus', () => { win.flashFrame(false); win.setOverlayIcon(null, ''); });
+  win.on('hide', scheduleSleep);
+  win.webContents.once('did-finish-load', () => { if (!win.isVisible()) scheduleSleep(); }); // started hidden
+  win.on('show', wake);
 
   win.webContents.on('render-process-gone', () => { if (!quitting) win.webContents.reload(); });
   win.on('close', (e) => {
@@ -736,7 +821,8 @@ function trayIcon(tone) {
 let trayTone = null;
 function createTray() {
   tray = new Tray(trayIcon(null));
-  tray.setToolTip('Aria — Ctrl+Shift+A');
+  setTrayTip('Aria — Ctrl+Shift+A');
+  setInterval(() => setTrayTip(), 30000).unref?.();
   buildTrayMenu();
   tray.on('click', toggleWindow);
 }
@@ -760,8 +846,8 @@ function buildTrayMenu() {
     { label: 'Check for updates…', click: () => checkForUpdates(true) },
     { label: 'Screenshot to chat (Ctrl+Shift+S)', click: screenshotToChat },
     { label: 'Mini mode (Ctrl+Shift+M)', click: toggleMini },
-    { label: 'Inspector (Ctrl+Shift+T)', click: () => { showWin(); win.webContents.send('aria:toggle-inspector'); } },
-    { label: 'Command palette (Ctrl+Shift+K)', click: () => { showWin(); win.webContents.send('aria:palette'); } },
+    { label: 'Inspector (Ctrl+Shift+T)', click: () => { showWin(); toPage('aria:toggle-inspector'); } },
+    { label: 'Command palette (Ctrl+Shift+K)', click: () => { showWin(); toPage('aria:palette'); } },
     { label: 'Show background', type: 'checkbox', checked: !appearance.isHidden(), click: (i) => appearance.setHidden(!i.checked) },
     { label: 'Always on top (Ctrl+Shift+P)', click: () => win.setAlwaysOnTop(!win.isAlwaysOnTop(), 'floating') },
     { label: 'Reload', click: () => win.webContents.reload() },
@@ -779,7 +865,7 @@ function buildTrayMenu() {
   ]);
   tray.setContextMenu(menu);
   const bst = bridge.status();
-  tray.setToolTip(!bst.running ? 'Aria — Ctrl+Shift+A' : bst.paused ? 'Aria — GUI Bridge is paused' : bst.state === 'connected' ? 'Aria — GUI Bridge is on, Aria connected' : 'Aria — GUI Bridge is on, waiting for Aria');
+  setTrayTip(!bst.running ? 'Aria — Ctrl+Shift+A' : bst.paused ? 'Aria — GUI Bridge is paused' : bst.state === 'connected' ? 'Aria — GUI Bridge is on, Aria connected' : 'Aria — GUI Bridge is on, waiting for Aria');
   const tone = !bst.running ? null : bst.state === 'connected' && !bst.paused ? 'good' : 'warn';
   if (tone !== trayTone) { trayTone = tone; tray.setImage(trayIcon(tone)); }
 }
@@ -792,8 +878,8 @@ function registerShortcuts() {
   globalShortcut.register('Control+Shift+A', toggleWindow);
   globalShortcut.register('Control+Shift+S', screenshotToChat);
   globalShortcut.register('Control+Shift+M', toggleMini);
-  globalShortcut.register('Control+Shift+T', () => { showWin(); win.webContents.send('aria:toggle-inspector'); });
-  globalShortcut.register('Control+Shift+K', () => { showWin(); win.webContents.send('aria:palette'); });
+  globalShortcut.register('Control+Shift+T', () => { showWin(); toPage('aria:toggle-inspector'); });
+  globalShortcut.register('Control+Shift+K', () => { showWin(); toPage('aria:palette'); });
   if (!globalShortcut.register('Alt+Space', toggleQuickChat)) {
     globalShortcut.register('Control+Alt+Space', toggleQuickChat);
   }
@@ -807,8 +893,8 @@ function registerShortcuts() {
     const text = files.length ? '' : clipboard.readText();
     showWin();
     setTimeout(() => {
-      if (files.length) win.webContents.send('aria:attach', files);
-      else if (text) win.webContents.send('aria:insert-text', text);
+      if (files.length) toPage('aria:attach', files);
+      else if (text) toPage('aria:insert-text', text);
     }, 250);
   });
 }
@@ -867,7 +953,9 @@ if (FLOW) {
     ses.webRequest.onErrorOccurred(filter, (d) => done({ ...d, statusCode: 0 }));
     // Download finished -> notification + reveal.
     ses.on('will-download', (_e, item) => {
+      activeDownloads++;
       item.once('done', (_e2, state2) => {
+        activeDownloads = Math.max(0, activeDownloads - 1);
         if (state2 === 'completed' && settings.notifyDownloads) {
           new Notification({ title: 'Aria', body: `Downloaded ${item.getFilename()}`, icon: ICON }).show();
         }
@@ -875,6 +963,7 @@ if (FLOW) {
     });
     ipcMain.on('aria:screenshot', screenshotToChat);
     ipcMain.handle('aria:check-updates', () => fetchLatestRelease());
+    ipcMain.handle('aria:memory', (e) => (settingsWin && !settingsWin.isDestroyed() && e.sender === settingsWin.webContents ? memoryNow() : null));
     ipcMain.on('aria:open-updater', (e) => { if ([win, settingsWin].some((w) => w && !w.isDestroyed() && e.sender === w.webContents)) checkForUpdates(true); });
     ipcMain.handle('aria:get-settings', () => ({ ...publicSettings(), version: app.getVersion(), installKind: installer.installKind() }));
     // Only our own windows may change settings.
@@ -898,8 +987,8 @@ if (FLOW) {
         case 'clear-cache': await hardReload(); break;
         case 'float-reset': try { fs.unlinkSync(floatStateFile()); } catch {} if (floatWin && !floatWin.isDestroyed()) { toggleFloatButton(); toggleFloatButton(); } break;
         case 'relaunch': quitting = true; app.relaunch(); app.exit(0); break;
-        case 'inspector': if (win && !win.isDestroyed()) { showWin(); win.webContents.send('aria:toggle-inspector'); } break;
-        case 'welcome': if (win && !win.isDestroyed()) { showWin(); win.webContents.send('aria:welcome'); } break;
+        case 'inspector': if (win && !win.isDestroyed()) { showWin(); toPage('aria:toggle-inspector'); } break;
+        case 'welcome': if (win && !win.isDestroyed()) { showWin(); toPage('aria:welcome'); } break;
         case 'open-updater': checkForUpdates(true); break;
         case 'uninstall': installer.launchUninstall(updaterContext()); break;
         case 'reset':
@@ -931,8 +1020,8 @@ if (FLOW) {
       const files = await readAttachments(paths.filter((p) => typeof p === 'string'));
       showWin();
       setTimeout(() => {
-        if (files.length) win.webContents.send('aria:attach', files);
-        else win.webContents.send('aria:insert-text', paths.filter((p) => typeof p === 'string').join('\n'));
+        if (files.length) toPage('aria:attach', files);
+        else toPage('aria:insert-text', paths.filter((p) => typeof p === 'string').join('\n'));
       }, 300);
     });
     // Ctrl+V with files copied in Explorer: the page only gets their names, so it
@@ -981,7 +1070,7 @@ ipcMain.on('aria:turn-done', (_e, secs) => {
       openSettings,
       onChange: () => { if (tray) buildTrayMenu(); },
       // Setup message for Aria: into the Muse message box for the user to review and send.
-      insertIntoChat: (text) => { showWin(); setTimeout(() => { if (win && !win.isDestroyed()) win.webContents.send('aria:insert-text', text); }, 250); },
+      insertIntoChat: (text) => { showWin(); setTimeout(() => { if (win && !win.isDestroyed()) toPage('aria:insert-text', text); }, 250); },
     });
     // The installer or updater just put Tailscale on this PC: guide the user to sign in, once.
     if (settings.tailscaleGuidePending) { applySetting('tailscaleGuidePending', false); setTimeout(() => bridge.onboardAfterInstall(), 4000); }

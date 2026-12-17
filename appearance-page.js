@@ -131,7 +131,11 @@ ${s.user} ${s.bubble} *{color:inherit !important}`);
 
     if (bgOn()) {
       const [r, g, b] = panelRgb, al = bg.panel / 100, pb = bg.panelBlur;
-      const glass = `background-color:rgba(${r},${g},${b},${al}) !important;backdrop-filter:blur(${pb}px) saturate(1.2) !important;-webkit-backdrop-filter:blur(${pb}px) saturate(1.2) !important`;
+      // With a still picture, the glass shows one pre-blurred copy of the background instead of
+      // blurring live behind every panel, which costs a lot of graphics memory.
+      const glass = glassSnap
+        ? `background:linear-gradient(rgba(${r},${g},${b},${al}),rgba(${r},${g},${b},${al})),url("${glassSnap}") 0 0/100vw 100vh fixed !important;backdrop-filter:none !important;-webkit-backdrop-filter:none !important`
+        : `background-color:rgba(${r},${g},${b},${al}) !important;backdrop-filter:blur(${pb}px) saturate(1.2) !important;-webkit-backdrop-filter:blur(${pb}px) saturate(1.2) !important`;
       out.push(`html{background:${base.color} !important}
 body{background:transparent !important}
 [data-aria-clear]{background-color:transparent !important;background-image:none !important}
@@ -140,7 +144,10 @@ ${s.message}:not(${s.user}) ${s.bubble}:not([data-aria-keep]){${glass}}
 ${s.message}:not(${s.user}) ${s.bubble}[data-aria-keep]{background-color:rgb(${r},${g},${b}) !important}
 ${s.composer}:not([data-aria-keep]){${glass}}`);
       // Sidebar and top bars: thin glass with "Cover everything", normal glass without.
-      const thin = `background-color:rgba(${r},${g},${b},${(al * 0.42).toFixed(2)}) !important;background-image:none !important;backdrop-filter:blur(${pb}px) saturate(1.15) !important;-webkit-backdrop-filter:blur(${pb}px) saturate(1.15) !important`;
+      const ta = (al * 0.42).toFixed(2);
+      const thin = glassSnap
+        ? `background:linear-gradient(rgba(${r},${g},${b},${ta}),rgba(${r},${g},${b},${ta})),url("${glassSnap}") 0 0/100vw 100vh fixed !important;backdrop-filter:none !important;-webkit-backdrop-filter:none !important`
+        : `background-color:rgba(${r},${g},${b},${ta}) !important;background-image:none !important;backdrop-filter:blur(${pb}px) saturate(1.15) !important;-webkit-backdrop-filter:blur(${pb}px) saturate(1.15) !important`;
       out.push(bg.cover ? `${s.dock}:not([data-aria-keep]){${thin}}\n[data-aria-edge]{${thin}}` : `${s.dock}:not([data-aria-keep]){${glass}}`);
     }
     if (A.chrome && A.chrome.titlebar) {
@@ -275,6 +282,22 @@ body{height:100% !important}
     upd(); b.addEventListener('chargingchange', upd);
   }).catch(() => {});
   const saving = () => !!(A && A.bg.saver && onBattery);
+  // Hidden or minimised for 30 seconds: drop the background and its copies; back on show.
+  let parkTimer = null, parked = false;
+  document.addEventListener('visibilitychange', () => {
+    clearTimeout(parkTimer);
+    if (document.hidden) {
+      parkTimer = setTimeout(() => {
+        if (!bgHost) return;
+        parked = true; bgToken++; clearInterval(slideTimer); clearTimeout(blurTimer);
+        bgHost.remove(); bgHost = null; bgRoot = null;
+        releaseBlobs(new Set());
+        for (const u of derived.values()) URL.revokeObjectURL(u);
+        derived.clear();
+        setGlass(null);
+      }, 30000);
+    } else if (parked) { parked = false; if (A && bgOn()) applyBackground(); }
+  });
   document.addEventListener('visibilitychange', () => {
     const v = bgRoot && bgRoot.getElementById('v');
     if (!v || v.closest('[hidden]')) return;
@@ -353,12 +376,44 @@ body{height:100% !important}
     return pictureBrightness(m.id);
   }
 
+  let glassSnap = null;
+  function setGlass(url) {
+    if (url === glassSnap) return;
+    const old = glassSnap; glassSnap = url; applyCss();
+    if (old) setTimeout(() => URL.revokeObjectURL(old), 500);
+  }
+  // One window-sized, blurred copy of the background for the glass panels.
+  async function makeGlass(m, lum, token) {
+    const bg = A.bg, fr = (m && ((A.chrome && A.chrome.window === 'quick' && m.frameQ) || m.frame)) || FRAME0;
+    if (!(bg.panelBlur > 0 && !bg.drift && bg.fit !== 'tile' && !(m.anim && !saving()))) return setGlass(null);
+    try {
+      const dims = await dimsOf(m.id), bm = await bitmap(m.id);
+      if (!bm) return setGlass(null);
+      if (token !== bgToken) { bm.close(); return; }
+      const pad = bg.blur ? Math.ceil(bg.blur * 2) : 0, k = 0.5;
+      const L = frameLayout(innerWidth + pad * 2, innerHeight + pad * 2, dims.w, dims.h, bg.fit, fr);
+      const c = new OffscreenCanvas(Math.max(8, Math.round(innerWidth * k)), Math.max(8, Math.round(innerHeight * k))), g = c.getContext('2d');
+      g.fillStyle = base.color; g.fillRect(0, 0, c.width, c.height);
+      const blur = Math.hypot(bg.blur || 0, bg.panelBlur) * k;
+      g.filter = `blur(${blur.toFixed(2)}px) saturate(1.2)`;
+      // Same placement as the picture layer: a box centred on the window, turned and flipped.
+      g.save(); g.scale(k, k); g.translate(innerWidth / 2, innerHeight / 2); g.rotate(fr.rot * Math.PI / 180); if (fr.flip) g.scale(-1, 1);
+      g.drawImage(bm, -L.pw / 2 + L.left, -L.ph / 2 + L.top, L.w, L.h);
+      g.restore(); bm.close();
+      g.filter = 'none'; g.globalAlpha = effectiveDim(lum) / 100; g.fillStyle = base.color; g.fillRect(0, 0, c.width, c.height);
+      const url = URL.createObjectURL(await c.convertToBlob({ type: 'image/jpeg', quality: 0.85 }));
+      if (token !== bgToken) { URL.revokeObjectURL(url); return; }
+      setGlass(url);
+    } catch { setGlass(null); }
+  }
+
   let bgToken = 0;
   async function applyBackground() {
     const token = ++bgToken;
     clearInterval(slideTimer);
     clearTimeout(blurTimer);
     if (!bgOn()) {
+      setGlass(null);
       if (bgHost) bgHost.remove();
       bgHost = null;
       releaseBlobs(new Set());
@@ -375,6 +430,7 @@ body{height:100% !important}
     setDim(0);
     const keep = new Set();
     if (bg.type === 'video') {
+      setGlass(null);
       keep.add(bg.video);
       const m = mediaOf(bg.video);
       const url = await blobFor(bg.video);
@@ -403,7 +459,8 @@ body{height:100% !important}
         if (lum == null) return;
         sa.classList.remove('off'); sb.classList.add('off');
         setDim(lum);
-      }
+        makeGlass(m, lum, token);
+      } else setGlass(null);
       if (bg.type === 'slides') {
         const ids = bg.slides;
         let front = sa, back = sb, frontPic = pa, backPic = pb;

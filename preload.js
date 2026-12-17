@@ -741,6 +741,7 @@ function logStatus(text) {
   if (now - (state.seenStatus.get(text) || 0) < 4000) return;
   state.seenStatus.set(text, now);
   state.timeline.push({ t: now, text, id: ++seq });
+  if (state.timeline.length > 1500) state.timeline.splice(0, state.timeline.length - 1500);
   if (state.open && currentTab() === 'timeline' && !state.paused) scheduleRender('timeline');
 }
 
@@ -883,6 +884,14 @@ ipcRenderer.on('aria:net', (_e, ev) => {
   state.net.push(ev);
   if (state.net.length > 1500) state.net.splice(0, state.net.length - 1500);
   if (state.open && currentTab() === 'activity' && !state.paused) scheduleRender('activity');
+});
+// Aria asks before freeing this page in the tray: has the chat text grown lately?
+// A reply coming in only ever adds text; Muse's rotating home page cards don't add any.
+let textMax = 0, grewAt = Date.now();
+ipcRenderer.on('aria:idle-query', () => {
+  const n = ((document.querySelector('main') || document.body || {}).innerText || '').length;
+  if (n > textMax + 10) { textMax = n; grewAt = Date.now(); }
+  ipcRenderer.send('aria:idle-reply', { quietMs: Date.now() - grewAt, streaming: !!state.streaming });
 });
 ipcRenderer.on('aria:toggle-inspector', () => {
   if (!host) build();

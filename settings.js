@@ -109,6 +109,14 @@ function movePill() {
   const on = $('.nav.on');
   if (on) $('#pill').style.transform = `translateY(${on.offsetTop}px)`;
 }
+let memTimer = null;
+async function showMemory() {
+  let m = null;
+  try { m = await api.memory(); } catch {}
+  if (!m) return;
+  $('#mem-total').textContent = `${m.total} MB`;
+  $('#mem-parts').textContent = `Muse page ${m.page} MB · graphics ${m.graphics} MB · Aria ${m.app} MB · other ${m.other} MB`;
+}
 function show(target) {
   const [sec, tab] = String(target || 'general').split('/');
   const btn = $$('.nav').find((b) => b.dataset.sec === sec);
@@ -119,6 +127,8 @@ function show(target) {
   if (sec === 'bridge') bridgeTab(tab || $('#b-tabs button.on')?.dataset.bt || 'overview');
   $('#content').scrollTop = 0;
   movePill();
+  clearInterval(memTimer);
+  if (sec === 'about') { showMemory(); memTimer = setInterval(showMemory, 3000); }
   if (sec === 'appearance') { showTab(tab === 'compat' || tab === 'schedule' ? 'more' : tab || $('.tab.on')?.dataset.tab || 'theme'); preview(); }
 }
 function showTab(id) {
@@ -659,7 +669,8 @@ async function prepareFile(file) {
   if (isAnimated(ext, bytes)) {
     const bm = await createImageBitmap(file); const r = { name, ext, bytes, w: bm.width, h: bm.height, anim: true }; bm.close(); return r;
   }
-  const cap = Math.min(3840, Math.max(2560, Math.round(Math.max(screen.width, screen.height) * (devicePixelRatio || 1))));
+  // No bigger than this screen (at least 1920), so it costs no more memory than it shows.
+  const cap = Math.min(3840, Math.max(1920, Math.round(Math.max(screen.width, screen.height) * (devicePixelRatio || 1))));
   let src, w, h;
   if (ext === 'svg') {
     const u = URL.createObjectURL(file), img = new Image();
@@ -673,7 +684,8 @@ async function prepareFile(file) {
   }
   const turned = ext === 'jpg' && exifOrientation(bytes) > 1;
   const big = Math.max(w, h) > cap;
-  if (!big && !turned && ext !== 'bmp' && ext !== 'svg') { src.close?.(); return { name, ext, bytes, w, h }; }
+  const heavy = ext !== 'jpg' && bytes.length > 1048576; // large PNGs and the like become WebP
+  if (!big && !turned && !heavy && ext !== 'bmp' && ext !== 'svg') { src.close?.(); return { name, ext, bytes, w, h }; }
   const k = big && ext !== 'svg' ? cap / Math.max(w, h) : 1;
   const cw = Math.round(w * k), ch = Math.round(h * k);
   const c = new OffscreenCanvas(cw, ch), g = c.getContext('2d');
@@ -681,7 +693,7 @@ async function prepareFile(file) {
   g.drawImage(src, 0, 0, cw, ch);
   src.close?.();
   const outExt = ext === 'jpg' ? 'jpg' : 'webp';
-  const blob = await c.convertToBlob({ type: outExt === 'jpg' ? 'image/jpeg' : 'image/webp', quality: 0.92 });
+  const blob = await c.convertToBlob({ type: outExt === 'jpg' ? 'image/jpeg' : 'image/webp', quality: 0.9 });
   name = name.replace(/\.[a-z0-9]+$/i, '') + '.' + outExt;
   return { name, ext: outExt, bytes: new Uint8Array(await blob.arrayBuffer()), w: cw, h: ch };
 }
