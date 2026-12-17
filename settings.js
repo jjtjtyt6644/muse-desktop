@@ -115,6 +115,8 @@ function show(target) {
   if (!btn) return;
   $$('.nav').forEach((b) => b.classList.toggle('on', b === btn));
   $$('section').forEach((s) => s.classList.toggle('on', s.dataset.sec === sec));
+  document.body.dataset.sec = sec;
+  if (sec === 'bridge') bridgeTab(tab || $('#b-tabs button.on')?.dataset.bt || 'overview');
   $('#content').scrollTop = 0;
   movePill();
   if (sec === 'appearance') { showTab(tab === 'compat' || tab === 'schedule' ? 'more' : tab || $('.tab.on')?.dataset.tab || 'theme'); preview(); }
@@ -1157,7 +1159,14 @@ function renderBridge(st) {
   $('#b-setup-d').textContent = st.address ? 'The bridge address and how to connect. The token is never in it' : 'Available once Tailscale is connected and the bridge is on';
 }
 async function bridgeSet(patch, label) { renderBridge(await bridgeApi.set(patch)); if (label) toast(label); }
+// GUI Bridge is split into tabs so nothing is a long scroll.
+function bridgeTab(id) {
+  if (!$(`#b-tabs [data-bt="${id}"]`)) id = 'overview';
+  $$('#b-tabs button').forEach((b) => { b.classList.toggle('on', b.dataset.bt === id); b.setAttribute('aria-selected', b.dataset.bt === id); });
+  $$('section[data-sec="bridge"] [data-btab]').forEach((g) => g.classList.toggle('shown', g.dataset.btab === id));
+}
 function buildBridge() {
+  $$('#b-tabs button').forEach((b) => b.addEventListener('click', () => bridgeTab(b.dataset.bt)));
   $('#b-on').addEventListener('change', async (e) => {
     const on = e.target.checked;
     await bridgeSet({ enabled: on }, on ? 'GUI Bridge on' : 'GUI Bridge off');
@@ -1270,7 +1279,27 @@ function buildBridge() {
   api.onChange((s) => { appSettings = s; renderTeach(); });
 }
 
+// Groups made only of on/off switches show as tiles; the whole tile flips the switch.
+function tileGroups() {
+  for (const g of $$('.group')) {
+    if (g.closest('section[data-sec="appearance"]') || g.classList.contains('bstat')) continue;
+    const items = [...g.children].filter((c) => c.classList.contains('item'));
+    const simple = (it) => it.querySelector('.sw') && !it.querySelector('.seg, .btn, .pick, .num, .chips, .slider, .swatches, code, img');
+    if (items.length < 2 || !items.every(simple)) continue;
+    g.classList.add('tiles');
+    for (const it of items) {
+      const cb = it.querySelector('.sw input');
+      const mark = () => it.classList.toggle('on-tile', cb.checked);
+      mark(); cb.addEventListener('change', mark);
+      new MutationObserver(mark).observe(cb, { attributes: true });
+      it.addEventListener('click', (e) => { if (e.target.closest('.sw, a, button')) return; if (!cb.disabled) cb.click(); });
+      setInterval(mark, 1000);
+    }
+  }
+}
+
 build();
+tileGroups();
 Promise.all([api.getSettings(), look.get(), look.windowSize()]).then(async ([s, l, w]) => {
   if (w) win = w;
   apply(s);

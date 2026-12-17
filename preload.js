@@ -304,6 +304,8 @@ function applyWrapperSettings(s) {
   state.reduceMotion = !!s.reduceMotion;
   host?.classList.toggle('rm', state.reduceMotion);
   dockEnabled = s.showDock !== false;
+  railWanted = s.sidebarButton !== false;
+  placeRail();
   if (typeof s.inspectorWidth === 'number' && s.inspectorWidth !== state.width) {
     state.width = s.inspectorWidth;
     if (host) { host.style.width = state.width + 'px'; requestAnimationFrame(() => { moveIndicator(); drawSpark(); }); }
@@ -315,6 +317,95 @@ function applyWrapperSettings(s) {
   }
   updateDock();
 }
+
+// ---- Aria Settings in Muse's left sidebar ----
+// Sits just above "Get the Muse app" / Settings at the bottom of Muse's dock, built with Muse's
+// own classes so it hovers like its neighbours, with its own animated gear icon. If Muse changes
+// its sidebar and the spot can't be found, nothing is added (the round Aria button still works).
+let railWanted = true, railTip = null;
+// The Aria Desktop "A" mark; on hover it spins away into a gear (this opens Aria's settings).
+const RAIL_CSS = `
+  [data-aria-rail] .aria-icon{overflow:visible;transition:transform .2s cubic-bezier(.2,.8,.2,1)}
+  [data-aria-rail] .aria-a,[data-aria-rail] .aria-gear{transform-origin:16px 16px;transition:transform .55s cubic-bezier(.34,1.56,.64,1),opacity .28s cubic-bezier(.2,.8,.2,1)}
+  [data-aria-rail] .aria-gear{opacity:0;transform:rotate(-120deg) scale(.4)}
+  [data-aria-rail] .aria-star{transform-origin:16px 18.6px;transition:transform .5s cubic-bezier(.34,1.56,.64,1)}
+  [data-aria-rail]:hover .aria-a,[data-aria-rail]:focus-visible .aria-a{opacity:0;transform:rotate(120deg) scale(.4)}
+  [data-aria-rail]:hover .aria-gear,[data-aria-rail]:focus-visible .aria-gear{opacity:1;transform:rotate(0) scale(1)}
+  [data-aria-rail]:hover .aria-gear-in{animation:aria-turn 2.4s linear .55s infinite}
+  [data-aria-rail]:active .aria-icon{transform:scale(.86)}
+  [data-aria-rail].aria-pop .aria-gear-in{animation:aria-spin .8s cubic-bezier(.34,1.56,.64,1)}
+  [data-aria-rail] .aria-gear-in{transform-origin:16px 16px}
+  @keyframes aria-turn{to{transform:rotate(360deg)}}
+  @keyframes aria-spin{from{transform:rotate(0)}to{transform:rotate(240deg)}}
+  @media (prefers-reduced-motion:reduce){[data-aria-rail] *{transition-duration:.01ms!important;animation:none!important}}`;
+const RAIL_SVG = `<svg class="aria-icon" width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+  <defs><linearGradient id="aria-rail-g" x1="6" y1="26" x2="26" y2="6" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#b8f5d0"/><stop offset=".55" stop-color="#8ecbff"/><stop offset="1" stop-color="#f7a8c4"/></linearGradient></defs>
+  <g class="aria-a">
+    <path d="M8.6 25.2 16 6.6l7.4 18.6" stroke="url(#aria-rail-g)" stroke-width="3.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path class="aria-star" fill="currentColor" d="M16 15.4c.27 2.2 1 2.92 3.2 3.2-2.2.28-2.93 1-3.2 3.2-.27-2.2-1-2.92-3.2-3.2 2.2-.28 2.93-1 3.2-3.2z"/>
+  </g>
+  <g class="aria-gear"><g class="aria-gear-in" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round">
+    <path d="M14.2 5.5h3.6l.6 2.6a8 8 0 0 1 2.1 1.2l2.5-.8 1.8 3.1-2 1.8a8 8 0 0 1 0 2.4l2 1.8-1.8 3.1-2.5-.8a8 8 0 0 1-2.1 1.2l-.6 2.6h-3.6l-.6-2.6a8 8 0 0 1-2.1-1.2l-2.5.8-1.8-3.1 2-1.8a8 8 0 0 1 0-2.4l-2-1.8 1.8-3.1 2.5.8a8 8 0 0 1 2.1-1.2z"/>
+    <circle cx="16" cy="16" r="3.1"/>
+  </g></g>
+</svg>`;
+function railTooltip(btn, show) {
+  if (!railTip) {
+    const h = document.createElement('div');
+    h.setAttribute('data-aria-ui', '');
+    h.style.cssText = 'position:fixed;z-index:2147483646;pointer-events:none;top:0;left:0';
+    const sh = h.attachShadow({ mode: 'closed' });
+    sh.innerHTML = `<style>.t{font:500 14px/1.2 var(--f);color:#fff;background:#2c2d30;border-radius:10px;padding:8px 12px;white-space:nowrap;box-shadow:0 6px 20px rgba(0,0,0,.35);
+      opacity:0;transform:translateX(-4px) scale(.97);transform-origin:left center;transition:opacity .14s,transform .18s cubic-bezier(.2,.8,.2,1)}.t.on{opacity:1;transform:none}</style><div class="t">Aria Settings</div>`;
+    document.documentElement.appendChild(h);
+    railTip = { host: h, el: sh.querySelector('.t') };
+  }
+  const { host: h, el } = railTip;
+  if (!h.isConnected) document.documentElement.appendChild(h);
+  if (!show) { el.classList.remove('on'); return; }
+  el.style.setProperty('--f', getComputedStyle(document.body).fontFamily);
+  const r = btn.getBoundingClientRect();
+  h.style.transform = `translate(${Math.round(r.right + 4)}px, ${Math.round(r.top + r.height / 2 - 17)}px)`;
+  el.classList.add('on');
+}
+function railButton() {
+  const wrap = document.createElement('div');
+  wrap.className = 'hatch-dock-reveal-item';
+  wrap.setAttribute('data-aria-rail-wrap', '');
+  wrap.innerHTML = `<button type="button" aria-label="Aria Settings" data-aria-rail class="group relative flex w-full shrink-0 cursor-pointer items-center justify-center text-text-primary" style="min-height:56px;padding-block:5px;background:none;border:0;color:inherit">
+    <div class="relative flex shrink-0 items-center justify-center rounded-full transition-[background-color,opacity] duration-200 group-hover:bg-fill-secondary group-focus-visible:bg-fill-secondary group-active:bg-fill-secondary" style="width:44px;height:44px">${RAIL_SVG}</div></button>`;
+  const btn = wrap.firstElementChild;
+  let tipTimer = null;
+  btn.addEventListener('mouseenter', () => { clearTimeout(tipTimer); tipTimer = setTimeout(() => railTooltip(btn, true), 250); });
+  btn.addEventListener('mouseleave', () => { clearTimeout(tipTimer); railTooltip(btn, false); });
+  btn.addEventListener('click', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    railTooltip(btn, false);
+    btn.classList.remove('aria-pop'); void btn.offsetWidth; btn.classList.add('aria-pop');
+    ipcRenderer.send('aria:open-settings');
+  });
+  return wrap;
+}
+function placeRail() {
+  if (window.top !== window || location.protocol !== 'https:') return;
+  const mine = document.querySelector('[data-aria-rail-wrap]');
+  if (!railWanted) { if (mine) mine.remove(); return; }
+  // The bottom of Muse's dock: the column that holds Muse's own Settings button.
+  const museSettings = [...document.querySelectorAll('button[aria-label="Settings"], [role="button"][aria-label="Settings"]')]
+    .find((b) => { const r = b.getBoundingClientRect(); return r.left < 100 && r.width > 0 && r.width < 120; });
+  if (!museSettings) { if (mine) mine.remove(); return; }
+  const group = museSettings.parentElement;
+  const first = group && group.firstElementChild;
+  if (!first || first === mine) return;
+  if (!document.getElementById('aria-rail-style')) {
+    const st = document.createElement('style'); st.id = 'aria-rail-style'; st.textContent = RAIL_CSS;
+    (document.head || document.documentElement).appendChild(st);
+  }
+  group.insertBefore(mine || railButton(), first);
+}
+let railQueued = false;
+new MutationObserver(() => { if (railQueued) return; railQueued = true; setTimeout(() => { railQueued = false; placeRail(); }, 400); })
+  .observe(document, { childList: true, subtree: true }); // the page has no <html> yet when this runs
 ipcRenderer.invoke('aria:get-settings').then(applyWrapperSettings).catch(() => {});
 ipcRenderer.on('aria:settings-changed', (_e, s) => {
   applyWrapperSettings(s);
@@ -587,6 +678,7 @@ async function renderSettings() {
     ${row('alwaysOnTop', 'Always on top', 'Keep Aria above other windows')}
     ${row('floatingButton', 'Floating button', 'A button on your desktop that opens Aria')}
     ${row('showDock', 'Aria button in Muse', 'The round button in the bottom-right corner')}
+    ${row('sidebarButton', 'Aria Settings in the sidebar', 'An Aria Settings button at the bottom of Muse\'s left sidebar')}
     ${row('keepAwake', 'Keep screen awake', 'Stop the display sleeping during long replies')}
     ${row('notifyTurnDone', 'Reply notifications', 'Notify when a reply finishes while Aria is hidden')}
     ${row('reduceMotion', 'Reduce motion', 'Turn off animations in Aria\'s own screens')}

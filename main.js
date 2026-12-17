@@ -39,7 +39,7 @@ let settingsWin = null;
 const settingsFile = () => path.join(app.getPath('userData'), 'wrapper-settings.json');
 const DEFAULTS = { startWithWindows: false, floatingButton: false, keepAwake: false,
   alwaysOnTop: false, closeToTray: true, notifyTurnDone: true, autoUpdateCheck: true,
-  startHidden: false, notifyDownloads: true, zoomLevel: 0, accent: '#b8f5d0', reduceMotion: false, showDock: true,
+  startHidden: false, notifyDownloads: true, zoomLevel: 0, accent: '#b8f5d0', reduceMotion: false, showDock: true, sidebarButton: true,
   globalHotkeys: true, spellcheck: true, hardwareAcceleration: true, miniWidth: 440,
   floatSize: 'medium', inspectorWidth: 400, hideTelemetry: true, confirmQuit: false, skippedVersion: '', welcomeSeen: false,
   // Teaching Aria about this app: only with the consent box in the welcome tour.
@@ -178,7 +178,7 @@ function openSettings(section) {
     return;
   }
   settingsWin = new BrowserWindow({
-    width: 1000, height: 720, minWidth: 780, minHeight: 540,
+    width: 1120, height: 780, minWidth: 820, minHeight: 560,
     title: 'Aria Settings', icon: WIN_ICON, frame: false, show: false,
     backgroundColor: '#0b0e11', autoHideMenuBar: false,
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true,

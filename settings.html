@@ -380,6 +380,102 @@
   .toast.show { transform: translate(-50%, 0); opacity: 1; pointer-events: auto; }
   .toast button { border: 0; background: none; color: var(--accent); font-weight: 600; cursor: pointer; padding: 2px 4px; border-radius: 6px; }
 
+
+  /* ================= 1.11 look: roomier, calmer, a colour per section ================= */
+  :root { --radius: 14px; --tone: #b8f5d0; }
+  body[data-sec="general"] { --tone: #b8f5d0; } body[data-sec="window"] { --tone: #8ecbff; } body[data-sec="appearance"] { --tone: #f7a8c4; }
+  body[data-sec="notifications"] { --tone: #ffd479; } body[data-sec="shortcuts"] { --tone: #c4a8ff; } body[data-sec="bridge"] { --tone: #7fe8d6; } body[data-sec="about"] { --tone: #8ecbff; }
+  html, body { font-size: 14px; }
+  .main { grid-template-columns: 244px 1fr; }
+  .titlebar { background: #0d1114; border-bottom-color: rgba(255,255,255,.05); }
+
+  /* Sidebar: tinted icon tiles */
+  nav { background: linear-gradient(180deg, #10151a, #0d1115); border-right-color: rgba(255,255,255,.05); padding: 18px 14px; }
+  .navlabel { padding: 4px 12px 14px; font-size: 10.5px; letter-spacing: .12em; }
+  .nav { height: 44px; gap: 12px; margin-bottom: 4px; padding: 0 8px; border-radius: 12px; font-size: 14px; }
+  .pill { height: 44px; border-radius: 12px; background: rgba(255,255,255,.055); box-shadow: inset 0 0 0 1px rgba(255,255,255,.05); }
+  .pill::before { display: none; }
+  .nav svg { width: 30px; height: 30px; padding: 7px; border-radius: 9px; color: var(--t); background: color-mix(in srgb, var(--t) 11%, transparent); transition: transform .3s cubic-bezier(.34,1.56,.64,1), background .2s var(--ease); }
+  .nav:hover svg { transform: scale(1.08) rotate(-4deg); }
+  .nav.on svg { color: #0b0e11; background: var(--t); }
+  .nav[data-sec="general"] { --t: #b8f5d0; } .nav[data-sec="window"] { --t: #8ecbff; } .nav[data-sec="appearance"] { --t: #f7a8c4; } .nav[data-sec="notifications"] { --t: #ffd479; }
+  .nav[data-sec="shortcuts"] { --t: #c4a8ff; } .nav[data-sec="bridge"] { --t: #7fe8d6; } .nav[data-sec="about"] { --t: #8ecbff; }
+
+  /* Content: soft glow in the section's colour, wider spacing */
+  .content { padding: 40px 48px 72px; background:
+      radial-gradient(900px 340px at 12% -120px, color-mix(in srgb, var(--tone) 13%, transparent), transparent 70%),
+      radial-gradient(700px 300px at 100% -160px, color-mix(in srgb, var(--tone) 7%, transparent), transparent 70%), var(--bg);
+    transition: background .4s var(--ease); }
+  section { max-width: 900px; }
+  h1 { font: 600 32px/1.15 var(--head); letter-spacing: -.02em; margin: 0 0 10px; }
+  h1::before { content: ''; display: block; width: 36px; height: 4px; border-radius: 4px; background: var(--tone); margin-bottom: 18px; box-shadow: 0 0 18px color-mix(in srgb, var(--tone) 60%, transparent); }
+  .sub { font-size: 14.5px; line-height: 1.6; max-width: 66ch; text-wrap: pretty; margin: 0 0 34px; color: #a6b0b9; }
+
+  /* Cards */
+  .group { background: linear-gradient(180deg, rgba(255,255,255,.035), rgba(255,255,255,.015)); border: 1px solid rgba(255,255,255,.09); border-radius: 18px; margin-bottom: 22px;
+    box-shadow: 0 1px 0 rgba(255,255,255,.04) inset, 0 12px 32px rgba(0,0,0,.18); overflow: hidden; }
+  .group-h { padding: 18px 22px 6px 24px; min-height: 48px; }
+  .group-h h2 { font: 600 15px var(--head); letter-spacing: 0; text-transform: none; color: var(--text); display: flex; align-items: center; gap: 10px; }
+  .group-h h2::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--tone); box-shadow: 0 0 10px color-mix(in srgb, var(--tone) 70%, transparent); }
+  .item { padding: 18px 24px; min-height: 76px; gap: 24px; transition: background .2s var(--ease); }
+  .item:hover { background: rgba(255,255,255,.018); }
+  .item + .item { border-top-color: rgba(255,255,255,.05); }
+  .item b { font-size: 14.5px; font-weight: 600; margin-bottom: 3px; }
+  .item .d { font-size: 13px; line-height: 1.55; color: #9aa5af; max-width: 560px; }
+
+  /* Controls, a size up */
+  .sw { width: 46px; height: 26px; }
+  .sw .kn { width: 20px; height: 20px; top: 3px; left: 3px; box-shadow: 0 1px 3px rgba(0,0,0,.35); }
+  .sw input:checked ~ .kn { transform: translateX(20px); }
+  .sw input:checked ~ .tr { background: var(--tone); }
+  .btn { height: 36px; border-radius: 10px; padding: 0 16px; font-size: 13.5px; background: rgba(255,255,255,.05); border-color: rgba(255,255,255,.1); }
+  .btn:hover { background: rgba(255,255,255,.09); }
+  .btn.primary { background: var(--tone); box-shadow: 0 6px 18px color-mix(in srgb, var(--tone) 22%, transparent); }
+  .seg { border-radius: 12px; padding: 4px; background: rgba(0,0,0,.25); border-color: rgba(255,255,255,.06); }
+  .seg button { height: 30px; border-radius: 9px; padding: 0 14px; font-size: 13px; }
+  .seg button.on { background: rgba(255,255,255,.1); box-shadow: inset 0 0 0 1px rgba(255,255,255,.1), 0 2px 8px rgba(0,0,0,.25); }
+  .pick, .num { border-radius: 10px; height: 36px; background: rgba(0,0,0,.25); border-color: rgba(255,255,255,.1); }
+  .bcode { border-radius: 10px; padding: 9px 12px; background: rgba(0,0,0,.3); }
+
+  /* GUI Bridge: hero status + tabs */
+  .bstat { border-color: color-mix(in srgb, var(--tone) 22%, transparent); background:
+      radial-gradient(500px 200px at 0% 0%, color-mix(in srgb, var(--tone) 12%, transparent), transparent 70%), linear-gradient(180deg, rgba(255,255,255,.04), rgba(255,255,255,.015)); }
+  .bstat .item:first-child { min-height: 104px; padding: 24px 26px; }
+  .bstat .item:first-child b { font: 600 20px var(--head); }
+  .bstat .item:first-child .d { font-size: 13.5px; }
+  .bdot { width: 14px; height: 14px; }
+  .bdot.good { box-shadow: 0 0 0 6px color-mix(in srgb, var(--good) 14%, transparent), 0 0 24px var(--good); }
+  .b-acts { padding-left: 52px; padding-bottom: 22px; }
+  .btabs { position: sticky; top: -40px; z-index: 5; display: flex; gap: 6px; padding: 12px 0 18px; margin: 4px 0 4px; background: linear-gradient(var(--bg) 75%, transparent); }
+  .btabs button { flex: 1 1 0; min-width: 0; justify-content: center; height: 40px; padding: 0 8px; border-radius: 12px; border: 1px solid rgba(255,255,255,.07); background: rgba(255,255,255,.03); color: #9aa4ad; cursor: pointer; font-weight: 600; font-size: 13.5px;
+    display: inline-flex; align-items: center; gap: 8px; transition: background .2s var(--ease), color .2s var(--ease), border-color .2s var(--ease), transform .2s var(--ease); }
+  .btabs button svg { width: 16px; height: 16px; }
+  .btabs button:hover { color: var(--text); background: rgba(255,255,255,.06); }
+  .btabs button.on { color: #0b0e11; background: var(--tone); border-color: transparent; box-shadow: 0 6px 18px color-mix(in srgb, var(--tone) 25%, transparent); }
+  section[data-sec="bridge"] [data-btab] { display: none; }
+  section[data-sec="bridge"] [data-btab].shown { display: block; animation: rise .3s var(--ease) both; }
+  .btab-intro { color: #8d98a2; font-size: 13.5px; margin: 0 0 18px; max-width: 620px; }
+  .hist { max-height: none; }
+  /* Appearance's pinned preview: edge to edge with the new padding, rounded like the cards */
+  .look-top { top: -40px; margin: 0 -48px; padding: 0 48px; background: linear-gradient(var(--bg) 85%, transparent); }
+  /* One group per tab: the tab already names it */
+  [data-btab="permissions"] > .group-h, [data-btab="apps"] > .group-h, [data-btab="working"] > .group-h, [data-btab="teach"] > .group-h { display: none; }
+  /* App list: the add box on its own line, chips below */
+  .item:has(> #b-list) { flex-direction: column-reverse; align-items: stretch; gap: 14px; }
+  .item:has(> #b-list) .ctl { justify-content: flex-start; }
+  .item:has(> #b-list) .ctl input { flex: 1; max-width: 360px; width: auto !important; }
+  input::placeholder { color: #7d8893; }
+
+  /* Groups that are only switches become a grid of tiles: half the scrolling */
+  .group.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: rgba(255,255,255,.055); }
+  .group.tiles > .group-h, .group.tiles > :not(.item) { grid-column: 1 / -1; background: #12171b; }
+  .group.tiles > .item { background: #12171b; border-top: 0; align-items: flex-start; min-height: 112px; padding: 20px 22px; cursor: pointer; }
+  .group.tiles > .item:hover { background: #151b20; }
+  .group.tiles > .item:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .group.tiles > .item .d { font-size: 12.5px; }
+  @media (max-width: 980px) { .group.tiles { grid-template-columns: 1fr; } }
+  .hrow { padding: 12px 24px; }
+
   .rm *, .rm *::before, .rm *::after { animation: none !important; transition: none !important; }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition-duration: .01ms !important; } }
   @media (max-width: 900px) { .styles { grid-template-columns: repeat(3, 1fr); } .slider { width: 220px; } }
@@ -429,6 +525,7 @@
         <div class="group reveal">
           <div class="item"><div class="txt"><b>Always on top</b><span class="d">Keep Aria above other apps</span></div><label class="sw"><input type="checkbox" data-key="alwaysOnTop" aria-label="Always on top"><span class="tr"></span><span class="kn"></span></label></div>
           <div class="item"><div class="txt"><b>Aria button in Muse</b><span class="d">A small button in the page corner with settings, tools and the shortcut list</span></div><label class="sw"><input type="checkbox" data-key="showDock" aria-label="Aria button in Muse"><span class="tr"></span><span class="kn"></span></label></div>
+          <div class="item"><div class="txt"><b>Aria Settings in Muse's sidebar</b><span class="d">An animated button at the bottom of Muse's left sidebar that opens this window</span></div><label class="sw"><input type="checkbox" data-key="sidebarButton" aria-label="Aria Settings in Muse's sidebar"><span class="tr"></span><span class="kn"></span></label></div>
           <div class="item"><div class="txt"><b>Floating button</b><span class="d">An always-on-top Aria button. Click to open, drop files on it to share</span></div><label class="sw"><input type="checkbox" data-key="floatingButton" aria-label="Floating button"><span class="tr"></span><span class="kn"></span></label></div>
           <div class="item"><div class="txt"><b>Floating button size</b></div><select class="pick" data-sel="floatSize" aria-label="Floating button size"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select></div>
           <div class="item"><div class="txt"><b>Floating button position</b><span class="d">Move it back to the bottom-right corner</span></div><button class="btn" data-act="float-reset">Reset position</button></div>
@@ -641,7 +738,15 @@
           </div>
           <div class="item b-acts" id="b-acts" hidden></div>
         </div>
-        <div class="group reveal">
+        <div class="btabs reveal" id="b-tabs" role="tablist">
+          <button data-bt="overview" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Overview</button>
+          <button data-bt="permissions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>Permissions</button>
+          <button data-bt="apps"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>Apps</button>
+          <button data-bt="working"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8"/><circle cx="12" cy="10.5" r="2.5"/></svg>Working</button>
+          <button data-bt="teach"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c.6 4.7 2.3 6.4 7 7-4.7.6-6.4 2.3-7 7-.6-4.7-2.3-6.4-7-7 4.7-.6 6.4-2.3 7-7z"/></svg>Teach</button>
+          <button data-bt="activity"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Activity</button>
+        </div>
+        <div class="group reveal" data-btab="overview">
           <div class="group-h"><h2>Connection</h2></div>
           <div class="item"><div class="txt"><b>Address</b><span class="d">Where Aria reaches the bridge. Listens on your Tailscale address only, never on other networks</span></div>
             <div class="ctl"><code class="bcode" id="b-addr">—</code><button class="btn" data-bact="copy-address" id="b-copy-addr">Copy</button></div></div>
@@ -653,7 +758,7 @@
             <div class="seg" id="b-exp"><button data-d="0">Never</button><button data-d="7">7 days</button><button data-d="30">30 days</button></div></div>
           <div class="item"><div class="txt"><b>Connection test</b><span class="d" id="b-test-d">Checks the bridge answers on its Tailscale address and refuses requests without the token</span></div><button class="btn" id="b-test">Test connection</button></div>
         </div>
-        <div class="group reveal">
+        <div class="group reveal" data-btab="permissions">
           <div class="group-h"><h2>Approval</h2></div>
           <div class="item"><div class="txt"><b>Preset</b><span class="d" id="b-preset-d"></span></div>
             <div class="seg" id="b-preset"><button data-p="supervised">Supervised</button><button data-p="together">Working together</button><button data-p="handsoff">Hands-off</button></div></div>
@@ -665,7 +770,7 @@
             <div class="ctl"><input class="num" id="b-takeover-s" inputmode="numeric" aria-label="Seconds to wait"><span class="d" style="color:var(--muted);font-size:12.5px">s</span>
             <label class="sw"><input type="checkbox" id="b-takeover" aria-label="Wait when I use the PC"><span class="tr"></span><span class="kn"></span></label></div></div>
         </div>
-        <div class="group reveal">
+        <div class="group reveal" data-btab="apps">
           <div class="group-h"><h2>Apps</h2></div>
           <div class="item"><div class="txt"><b>Which apps Aria may control</b><span class="d" id="b-appmode-d"></span></div>
             <div class="seg" id="b-appmode"><button data-a="block">All except blocked</button><button data-a="allow">Only allowed</button></div></div>
@@ -674,7 +779,7 @@
           <div class="item"><div class="txt"><b>Hide notifications in screenshots</b><span class="d">Windows pop-ups and the notification centre are blacked out, so Aria doesn't see your messages</span></div>
             <label class="sw"><input type="checkbox" id="b-notif" aria-label="Hide notifications in screenshots"><span class="tr"></span><span class="kn"></span></label></div>
         </div>
-        <div class="group reveal">
+        <div class="group reveal" data-btab="working">
           <div class="group-h"><h2>While Aria works</h2></div>
           <div class="item"><div class="txt"><b>Approval prompt position</b><span class="d">Answer with <kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>Y</kbd> to allow or <kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>N</kbd> to deny while it's open</span></div>
             <div class="seg" id="b-pos"><button data-v="corner">Corner</button><button data-v="center">Centre</button></div></div>
@@ -685,18 +790,18 @@
           <div class="item"><div class="txt"><b>Summary when she's done</b><span class="d">A notification like "Aria did 34 actions in 12 minutes" after two quiet minutes</span></div>
             <label class="sw"><input type="checkbox" id="b-summary" aria-label="Summary when she's done"><span class="tr"></span><span class="kn"></span></label></div>
         </div>
-        <div class="group reveal">
+        <div class="group reveal" data-btab="teach">
           <div class="group-h"><h2>Teach Aria</h2></div>
           <div class="item"><div class="txt"><b>Teach Aria about Aria Desktop</b><span class="d">Puts a message in your chat box about this app's features and the bridge, for you to check and send</span></div><button class="btn" id="b-teach">Teach Aria</button></div>
           <div class="item"><div class="txt"><b>Send setup message</b><span class="d" id="b-setup-d">The bridge address and how to connect. The token is never in it</span></div><button class="btn" id="b-send-setup">Send setup message</button></div>
           <div class="item"><div class="txt"><b>Tell Aria about updates</b><span class="d" id="b-updmsg-d">After an update, send Aria one short note about what's new. Only if you agreed to teach Aria when you set up the app</span></div>
             <label class="sw"><input type="checkbox" id="b-updmsg" aria-label="Tell Aria about updates"><span class="tr"></span><span class="kn"></span></label></div>
         </div>
-        <div class="group reveal">
+        <div class="group reveal" data-btab="activity">
           <div class="group-h"><h2>Activity</h2><button class="btn quiet" data-bact="open-log">Open log file</button><button class="btn quiet" id="b-clear">Clear</button></div>
           <div class="hist" id="b-hist"><div class="none">Nothing yet</div></div>
         </div>
-        <div class="group reveal">
+        <div class="group reveal" data-btab="overview">
           <div class="group-h"><h2>Tools</h2></div>
           <div class="item"><div class="txt"><b>Test screenshot</b><span class="d" id="b-shot-d">See exactly what Aria would see, with blocked apps blacked out</span></div><button class="btn" id="b-shot">Take test screenshot</button></div>
           <div class="item bshot" id="b-shot-box" hidden><img id="b-shot-img" alt="Test screenshot"></div>

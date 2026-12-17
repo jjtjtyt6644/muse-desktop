@@ -160,6 +160,8 @@ A developer-tools style drawer the web app doesn't have:
 
 - **Quick chat** floats over any app and closes with <kbd>Esc</kbd>
 - **Floating button**: always on top, drag it anywhere, drop files on it to attach them
+- **Aria Settings in Muse's sidebar**: the Aria logo at the bottom of Muse's left sidebar turns into a gear when you hover over it and opens Aria Settings
+- **Aria Settings** with a colour for each section, roomy cards, switch tiles and GUI Bridge split into tabs
 - **Tray icon** with quick chat, keep-awake, background on/off and more; closing hides to the tray
 - **Unread badge and taskbar flash** when your agent replies while Aria is in the background
 - **Spell check, zoom, find in page** and a right-click "Ask Aria about this"
