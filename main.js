@@ -202,6 +202,51 @@ function saveState() {
   try { fs.writeFileSync(stateFile(), JSON.stringify({ ...b, maximized: win.isMaximized() })); } catch {}
 }
 
+// Only web and mail links ever go to Windows. Anything else (about:, file:, custom schemes) is dropped.
+function openOutside(url) {
+  try { if (['https:', 'http:', 'mailto:'].includes(new URL(url).protocol)) shell.openExternal(url); } catch {}
+}
+// window.open with popup features, or a blank window that the page fills in afterwards.
+function isSignInPopup(url, disposition) {
+  if (!url || url === 'about:blank') return true;
+  try { return new URL(url).protocol === 'https:' && disposition === 'new-window'; } catch { return false; }
+}
+function popupOptions() {
+  return {
+    width: 520, height: 720, center: true, autoHideMenuBar: true, backgroundColor: '#0b0e11', title: 'Sign in',
+    parent: win && !win.isDestroyed() ? win : undefined, icon: WIN_ICON,
+    // No preload: a sign-in page is someone else's site and gets none of Aria's page script.
+    webPreferences: { preload: undefined, partition: 'persist:aria', contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
+  };
+}
+// Links and pop-ups from a Muse page (main window, Quick chat).
+function guardMuse(wc) {
+  wc.setWindowOpenHandler(({ url, disposition }) => {
+    if (isInternal(url)) return { action: 'allow' };
+    if (isSignInPopup(url, disposition)) return { action: 'allow', overrideBrowserWindowOptions: popupOptions() };
+    openOutside(url);
+    return { action: 'deny' };
+  });
+  wc.on('did-create-window', (child) => wirePopup(child));
+  wc.on('will-navigate', (e, url) => {
+    if (!isInternal(url)) { e.preventDefault(); openOutside(url); }
+  });
+}
+// A sign-in window may go anywhere on the web; its own links and pop-ups open in the browser.
+function wirePopup(child) {
+  child.setMenuBarVisibility(false);
+  child.webContents.setWindowOpenHandler(({ url, disposition }) => {
+    if (isSignInPopup(url, disposition)) return { action: 'allow', overrideBrowserWindowOptions: popupOptions() };
+    openOutside(url);
+    return { action: 'deny' };
+  });
+  child.webContents.on('did-create-window', (c) => wirePopup(c));
+  child.webContents.on('will-navigate', (e, url) => {
+    let p = ''; try { p = new URL(url).protocol; } catch {}
+    if (p !== 'https:' && p !== 'http:') { e.preventDefault(); openOutside(url); }
+  });
+}
+
 function isInternal(url) {
   try {
     const h = new URL(url).hostname;
@@ -308,6 +353,7 @@ function toggleQuickChat() {
         nodeIntegration: false, sandbox: true, preload: path.join(__dirname, 'preload.js') },
     });
     quickWin.webContents.setUserAgent(UA);
+    guardMuse(quickWin.webContents);
     quickWin.loadURL(HOME_URL);
     quickWin.on('close', (e) => { if (!quitting) { e.preventDefault(); quickWin.hide(); } });
     quickWin.webContents.on('before-input-event', (_e, input) => {
@@ -584,15 +630,10 @@ function createWindow() {
   win.webContents.on('did-finish-load', () => win.webContents.setZoomLevel(settings.zoomLevel || 0));
   win.webContents.on('did-finish-load', () => { if (!teachTried) { teachTried = true; setTimeout(maybeTeachAria, 8000); } });
 
-  // External links open in the default browser; sign-in stays inside.
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    if (isInternal(url)) return { action: 'allow' };
-    shell.openExternal(url);
-    return { action: 'deny' };
-  });
-  win.webContents.on('will-navigate', (e, url) => {
-    if (!isInternal(url)) { e.preventDefault(); shell.openExternal(url); }
-  });
+  // External links open in the default browser; sign-in stays inside. Pop-ups that Muse opens
+  // with window.open (e.g. "Connect" for Spotify and other apps) are sign-in windows: they open
+  // inside Aria so Muse can see them finish.
+  guardMuse(win.webContents);
 
   // Right-click menu (Electron has none by default).
   win.webContents.on('context-menu', (_e, params) => {
